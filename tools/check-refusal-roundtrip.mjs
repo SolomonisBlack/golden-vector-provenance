@@ -34,6 +34,12 @@ const REFUSALS = [
   { id: 'non-finite number',       where: 'canonicalize', probe: () => gvpHash({ endpoint: '/v1/echo-sum', inputs: { a: 2, b: 3 }, result: { sum: Infinity }, method: 'sum', dataVintage: '2026-07' }) },
   { id: 'NaN',                     where: 'canonicalize', probe: () => gvpHash({ endpoint: '/v1/echo-sum', inputs: { a: NaN }, result: { sum: 5 }, method: 'sum', dataVintage: '2026-07' }) },
   { id: 'nesting too deep',        where: 'canonicalize', probe: () => { let v = { x: 1 }; for (let i = 0; i < 105; i++) v = { n: v }; return gvpHash({ endpoint: '/v1/echo-sum', inputs: { a: 2, b: 3 }, result: v, method: 'sum', dataVintage: '2026-07' }); } },
+  // Non-JSON values at any depth (refused by canonicalize under every rule set).
+  { id: 'nested undefined',        where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: { a: undefined }, result: {}, method: 'm', dataVintage: '2026-07' }) },
+  { id: 'sparse-array hole',       where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: [1, , 2], method: 'm', dataVintage: '2026-07' }) }, // eslint-disable-line no-sparse-arrays
+  { id: 'function value',          where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: { f() {} }, result: {}, method: 'm', dataVintage: '2026-07' }) },
+  { id: 'Date value',              where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: { at: new Date(0) }, result: {}, method: 'm', dataVintage: '2026-07' }) },
+  { id: 'class instance',          where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: new (class P { constructor() { this.a = 1; } })(), method: 'm', dataVintage: '2026-07' }) },
   { id: 'missing required member', where: 'middleware',   probe: () => provenanceBlock({ endpoint: '/x', inputs: {}, result: {}, method: 'm' }) },
   { id: 'non-spec extra member',   where: 'middleware',   probe: () => provenanceBlock({ endpoint: '/v1/echo-sum', inputs: { a: 2, b: 3 }, result: { sum: 5 }, method: 'sum', dataVintage: '2026-07', extra: 1 }) },
   { id: 'non-object fixed point',  where: 'middleware',   probe: () => provenanceBlock([1]) },

@@ -9,7 +9,9 @@
 //      vector identically and refuses every reject-set vintage, bad member set and unknown rule, while
 //      the default (/1) still hashes all of them unchanged. Also pinned: the member set is own
 //      enumerable keys (what canonicalize hashes), a positional rule string is honoured, unknown option
-//      keys are refused, undefined members and non-string endpoint/method are refused under /2
+//      keys are refused, undefined members and non-string endpoint/method are refused under /2, and
+//      canonicalize refuses non-JSON values at any depth (undefined, holes, functions, symbols, bigint,
+//      Date/Map/class instances) under both rules
 //   6. the Python reference (ref/py/gvp.py) passes the same cases via tools/check-fixedpoint-2.py
 //      (skipped, and printed as SKIP, only when no Python interpreter is found; FAIL instead when the
 //      CI environment variable is set)
@@ -20,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { canonicalize, isConformantVintage, gvpHash, hooks, VINTAGE_RE } from '../ref/js/gvp.mjs';
-import { assertFixedPoint } from '../middleware/index.mjs';
+import { assertFixedPoint, provenanceBlock } from '../middleware/index.mjs';
 
 const read = f => JSON.parse(readFileSync(new URL(f, import.meta.url), 'utf8'));
 const hash = fp => 'sha256:' + createHash('sha256').update(canonicalize(fp), 'utf8').digest('hex');
@@ -173,6 +175,50 @@ for (const [k, val] of [['endpoint', 42], ['endpoint', null], ['endpoint', ['/x'
   const msg = refusal(() => gvpHash({ ...fp0, [k]: val }, R2));
   ok(msg !== null && msg.startsWith(`GVP-FixedPoint/2: ${k} must be a string`) && digests === 0,
      `/2 refuses ${k} = ${JSON.stringify(val)}, digest x0`, msg ?? 'hashed');
+}
+// canonicalize refuses non-JSON values at every depth, under /1 and /2 alike. JSON has no undefined,
+// function, symbol, bigint or class, so no valid /1 hash moves. Holes in a sparse array are visited.
+class Plain { constructor() { this.a = 1; } }
+const nonJson = [
+  ['nested undefined object member', { inputs: { a: undefined } }, 'unsupported type in GVP JSON: undefined'],
+  ['undefined array element', { result: [1, undefined, 2] }, 'unsupported type in GVP JSON: undefined'],
+  ['sparse array hole', { result: [1, , 2] }, 'unsupported type in GVP JSON: undefined'], // eslint-disable-line no-sparse-arrays
+  ['[undefined]', { result: [undefined] }, 'unsupported type in GVP JSON: undefined'],
+  ['function', { inputs: { f: () => 1 } }, 'unsupported type in GVP JSON: function'],
+  ['symbol', { result: { s: Symbol('x') } }, 'unsupported type in GVP JSON: symbol'],
+  ['bigint', { result: { n: 10n } }, 'unsupported type in GVP JSON: bigint'],
+  ['Date', { inputs: { at: new Date(0) } }, 'unsupported object in GVP JSON: Date'],
+  ['Map', { result: new Map([['a', 1]]) }, 'unsupported object in GVP JSON: Map'],
+  ['Set', { result: new Set([1]) }, 'unsupported object in GVP JSON: Set'],
+  ['Uint8Array', { result: new Uint8Array([1]) }, 'unsupported object in GVP JSON: Uint8Array'],
+  ['boxed String', { result: { s: new String('x') } }, 'unsupported object in GVP JSON: String'], // eslint-disable-line no-new-wrappers
+  ['class instance with own fields', { result: new Plain() }, 'unsupported object in GVP JSON: Plain'],
+];
+for (const [label, patch, want] of nonJson) {
+  const fp = { ...fp0, ...patch };
+  for (const [rname, rule] of [['/1', undefined], ['/2', R2]]) {
+    const msg = refusal(() => gvpHash(fp, rule));
+    ok(msg !== null && msg.startsWith(want) && digests === 0, `${rname} refuses ${label}, digest x0`, msg ?? 'hashed');
+  }
+}
+{
+  const a = refusal(() => gvpHash({ ...fp0, result: [undefined] }, R2));
+  ok(a !== null && gvpHash({ ...fp0, result: [] }, R2) === hash({ ...fp0, result: [] }),
+     '[undefined] is refused, so it can no longer share the hash of []', a ?? 'hashed');
+}
+for (const [label, v] of [['[1, undefined, 2]', [1, undefined, 2]], ['sparse [1, , 2]', [1, , 2]]]) { // eslint-disable-line no-sparse-arrays
+  const msg = refusal(() => canonicalize(v));
+  ok(msg !== null && msg.startsWith('unsupported type in GVP JSON: undefined'), `canonicalize refuses ${label} (was "[1,,2]")`, msg ?? canonicalize(v));
+}
+{
+  const msg = refusal(() => provenanceBlock({ ...fp0, inputs: { a: undefined } }));
+  ok(msg !== null && msg.startsWith('unsupported type in GVP JSON: undefined') && digests === 0,
+     'middleware provenanceBlock refuses a nested undefined, digest x0', msg ?? 'issued a block');
+}
+{
+  const bare = Object.assign(Object.create(null), { a: 1, b: [2] });
+  ok(canonicalize({ ...fp0, result: bare }) === canonicalize({ ...fp0, result: { a: 1, b: [2] } }),
+     'a null-prototype object is plain JSON data and canonicalizes like {}');
 }
 hooks.beforeDigest = null;
 ok(gvpHash(fp0, { rule: undefined }) === hash(fp0) && gvpHash(fp0, {}) === hash(fp0), 'omitted rule defaults to /1');

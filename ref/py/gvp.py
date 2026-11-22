@@ -9,6 +9,9 @@ Canonicalization (normative):
   - strings: JSON string escaping, non-ASCII emitted raw as UTF-8 (NOT \\u-escaped)  -> ensure_ascii=False
   - numbers: ECMAScript Number->String (integers carry no decimal point; no '+'; no trailing zeros)
   - booleans/null: true|false|null
+  - anything else is not a JSON value and raises TypeError "unsupported type in GVP JSON" at any depth
+    (datetime, set, tuple, Decimal, bytes, functions, and dict/list subclasses: the Python analogue of the
+    JS reference refusing Date/Map/class instances; spec §2.1 types inputs/result as <JSON>)
 """
 import calendar
 import json
@@ -78,9 +81,9 @@ def canonicalize(value, depth=0):
         return _num(value)
     if isinstance(value, str):
         return _str(value)
-    if isinstance(value, list):
+    if type(value) is list:  # exact type: a list subclass is not a JSON value (JS: class instance)
         return "[" + ",".join(canonicalize(v, depth + 1) for v in value) + "]"
-    if isinstance(value, dict):
+    if type(value) is dict:  # exact type: OrderedDict and other dict subclasses are refused below
         keys = sorted(value.keys())
         return "{" + ",".join(_str(k) + ":" + canonicalize(value[k], depth + 1) for k in keys) + "}"
     raise TypeError("unsupported type in GVP JSON: %r" % type(value))
@@ -133,7 +136,8 @@ def assert_fixed_point_2(fp):
 
 def gvp_hash(fixed_point, rule="GVP-FixedPoint/1"):
     """rule (spec §2.1.1): "GVP-FixedPoint/1" (default; hashes any JSON value, unchanged) or
-    "GVP-FixedPoint/2" (assert_fixed_point_2 refuses first). Any other rule is refused, never hashed."""
+    "GVP-FixedPoint/2" (assert_fixed_point_2 refuses first). Any other rule is refused, never hashed.
+    rule=None is refused here, while the JS reference treats a positional null as "no options" (/1)."""
     if rule not in FIXED_POINT_RULES:
         raise ValueError("unsupported fixed-point rule set: %s (supported: %s)"
                          % (_str(str(rule)), ", ".join(FIXED_POINT_RULES)))

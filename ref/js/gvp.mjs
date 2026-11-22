@@ -11,14 +11,28 @@ const MAX_DEPTH = 100;
 //   - strings: JSON string escaping, non-ASCII emitted as raw UTF-8 (NOT \u-escaped)
 //   - numbers: ECMAScript Number->String (integers have no decimal point; no +; no trailing zeros)
 //   - booleans/null: true|false|null
+//   - anything else is not a JSON value (spec §2.1 types inputs/result as <JSON>) and is refused at any
+//     depth: undefined (including a sparse-array hole), function, symbol, bigint, and any object whose
+//     prototype is not Object.prototype or null (Date, Map, Set, typed arrays, boxed primitives, class
+//     instances). Hashing them would bind bytes no wire body carries (Date -> {}, [undefined] -> []).
+//     ref/py/gvp.py refuses the same set with the same message prefix.
 export function canonicalize(value, depth = 0) {
   if (depth > MAX_DEPTH) throw new Error('input nesting too deep');
-  if (Array.isArray(value)) return '[' + value.map(v => canonicalize(v, depth + 1)).join(',') + ']';
+  // Array.from, not map: map skips holes, so [1, , 2] used to emit the non-JSON bytes [1,,2].
+  if (Array.isArray(value)) return '[' + Array.from(value, v => canonicalize(v, depth + 1)).join(',') + ']';
   if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      const name = typeof proto.constructor === 'function' && proto.constructor.name ? proto.constructor.name : 'non-plain';
+      throw new TypeError(`unsupported object in GVP JSON: ${name} (only plain objects and arrays are JSON values)`);
+    }
     return '{' + Object.keys(value).sort()
       .map(k => JSON.stringify(k) + ':' + canonicalize(value[k], depth + 1)).join(',') + '}';
   }
   if (typeof value === 'number' && !isFinite(value)) throw new Error('non-finite number not allowed in GVP JSON');
+  if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+    throw new TypeError(`unsupported type in GVP JSON: ${typeof value}`);
+  }
   return JSON.stringify(value);
 }
 
@@ -52,10 +66,15 @@ export function isConformantVintage(v) {
   return true;
 }
 
-// The §2.1 member-set comparison, shared by assertFixedPoint2 and the middleware's assertFixedPoint.
-// Own enumerable keys only (Object.keys): that is the set canonicalize hashes, so an inherited or
-// non-enumerable dataVintage is reported missing instead of passing the check and not being hashed.
+// INTERNAL (exported only for middleware/index.mjs; not part of the package API, not re-exported from
+// index.mjs). The §2.1 member-set comparison, shared by assertFixedPoint2 and the middleware's
+// assertFixedPoint. Own enumerable keys only (Object.keys): that is the set canonicalize hashes, so an
+// inherited or non-enumerable dataVintage is reported missing instead of passing the check and not
+// being hashed. Both callers check for an object first; the guard here is for any other caller.
 export function fixedPointMembers(fp) {
+  if (fp === null || typeof fp !== 'object' || Array.isArray(fp)) {
+    throw new TypeError('GVP-FixedPoint/2: fixed point must be a JSON object');
+  }
   const keys = Object.keys(fp);
   return {
     missing: FIXED_POINT_MEMBERS.filter(k => !keys.includes(k)),
@@ -73,7 +92,7 @@ export function assertFixedPoint2(fp) {
   const { missing, extra } = fixedPointMembers(fp);
   if (missing.length) throw new TypeError(`GVP-FixedPoint/2: fixed point missing required member(s): ${missing.join(', ')} (spec §2.1: all five are required)`);
   if (extra.length) throw new TypeError(`GVP-FixedPoint/2: fixed point has non-spec member(s): ${extra.join(', ')} (spec §2.1: the member set is closed)`);
-  // undefined is not JSON: canonicalize would emit the bytes "inputs":undefined and hash them.
+  // undefined is not JSON. canonicalize refuses it at any depth too; this names the member.
   const undef = FIXED_POINT_MEMBERS.filter(k => fp[k] === undefined);
   if (undef.length) throw new TypeError(`GVP-FixedPoint/2: fixed point member(s) with an undefined value: ${undef.join(', ')} (not JSON)`);
   if (typeof fp.endpoint !== 'string') throw new TypeError('GVP-FixedPoint/2: endpoint must be a string (spec §2.1)');

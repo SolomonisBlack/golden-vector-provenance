@@ -63,6 +63,8 @@ const deep = (() => { let v = { x: 1 }; for (let i = 0; i < 105; i++) v = { n: v
 const PROBES = {
   'nesting-too-deep':             () => gvpHash({ ...WV, result: deep }),
   'non-finite-number':            () => gvpHash({ ...WV, result: { x: Infinity } }),
+  'unsupported-type':             () => gvpHash({ ...WV, inputs: { a: undefined } }),
+  'unsupported-object':           () => gvpHash({ ...WV, inputs: { at: new Date(0) } }),
   'rule-unsupported':             () => gvpHash(WV, { rule: 'GVP-FixedPoint/3' }),
   'fp2-not-object':               () => gvpHash([WV], { rule: 'GVP-FixedPoint/2' }),
   'fp2-missing-member':           () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm' }, { rule: 'GVP-FixedPoint/2' }),

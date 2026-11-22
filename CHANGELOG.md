@@ -17,7 +17,7 @@
   identically under `/2`, every reject-set vintage and calendar-invalid date (`2026-02-30`, `2026-13`)
   throws under `/2` with zero digests and still hashes under `/1`, and the `/1` vectors are unchanged. It
   also runs the new `tools/check-fixedpoint-2.py` against the Python reference, and prints SKIP if no
-  Python interpreter is found. The new refusals are listed in `docs/REFUSALS.md` (now 24).
+  Python interpreter is found. The new refusals are listed in `docs/REFUSALS.md` (now 26, counting the review fixes below).
 - Review fixes to the above, before release:
   - The member check (`/2` and the middleware's `assertFixedPoint`, now one shared
     `fixedPointMembers` helper in `ref/js/gvp.mjs`) uses own enumerable keys, the set `canonicalize`
@@ -28,9 +28,26 @@
     with any key other than `rule` (for example `{ Rule }` or `{ fixedPointVersion }`) throws
     `unsupported fixed-point rule set`. `null` is tolerated (it threw a TypeError before), and
     `null`, `undefined` and the index `arr.map(gvpHash)` passes all mean the default `/1`.
-  - `/2` refuses a member whose value is `undefined` (JS), so non-JSON bytes like `"inputs":undefined`
-    are never hashed, and a non-string `endpoint` or `method` (spec §2.1), in JS and Python with the
-    same messages.
+  - `/2` refuses a top-level member whose value is `undefined` (JS) by name, and a non-string
+    `endpoint` or `method` (spec §2.1), in JS and Python with the same messages.
+  - **`canonicalize` refuses non-JSON values at any depth, under every rule set (JS).** In 0.13.0 and
+    before, a nested `undefined` hashed as the bytes `{"a":undefined}`, `[undefined]` hashed the same
+    as `[]`, `[1, undefined, 2]` and the sparse `[1, , 2]` both emitted `[1,,2]`, functions and symbols
+    hashed as nothing, and a `Date` or `Map` hashed as `{}` (its `toJSON` ignored), so the hash could
+    not be checked against any wire body. Now `undefined` (including a sparse-array hole), functions,
+    symbols and bigint throw `unsupported type in GVP JSON: <type>`, and any object whose prototype is
+    not `Object.prototype` or `null` (Date, Map, Set, typed arrays, boxed primitives, class instances,
+    even ones holding only own data fields) throws `unsupported object in GVP JSON: <constructor>`.
+    No valid `/1` hash changes: JSON has none of these values, and every vector re-derives unchanged.
+  - Python parity: `ref/py/gvp.py` already raised `TypeError: unsupported type in GVP JSON` for
+    datetime, set, tuple, Decimal, bytes and functions. It now also refuses `dict` and `list`
+    subclasses (such as `OrderedDict`), the analogue of a JS class instance.
+  - **Middleware callers:** `provenanceBlock` and `attachProvenance` now throw on such a fixed point
+    instead of issuing a block over bytes no wire body carries. The Express and Hono adapters catch
+    the throw and serve the response without the provenance block, as they do for every other
+    refusal (`middleware/index.mjs`, "provenance must never break serving").
+  - `docs/REFUSALS.md` lists `unsupported-type` and `unsupported-object` (now 26). The README notes
+    that Python refuses `rule=None` while JS treats a positional `null` as "no options".
   - Tests: the leap-century pair (`2000-02-29` accepted, `1900-02-29` refused) in both languages, and
     the Python half of `tools/check-fixedpoint-2.mjs` now FAILs instead of SKIPs when `CI` is set and
     no interpreter is found.

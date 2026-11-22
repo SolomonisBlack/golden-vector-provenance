@@ -3,6 +3,9 @@ GVP-FixedPoint/2 (spec §2.1.3) and leaves /1 byte-for-byte unchanged. Same case
 
 Run: py -3 -B tools/check-fixedpoint-2.py   (check-fixedpoint-2.mjs runs it when Python is present)
 """
+import collections
+import datetime
+import decimal
 import json
 import os
 import sys
@@ -90,6 +93,45 @@ ok(gvp_hash(fp0, "GVP-FixedPoint/2") == gvp_hash(fp0, rule=R2), "positional \"GV
 for rule in ["GVP-FixedPoint/3", "gvp-fixedpoint/2", "", None]:
     msg = refusal(lambda: gvp_hash(fp0, rule=rule))
     ok(msg is not None and msg.startswith("unsupported fixed-point rule set"), "unknown rule %s refused" % json.dumps(rule), msg or "hashed")
+
+# canonicalize refuses non-JSON values at every depth under /1 and /2 (parity with the JS reference,
+# which refuses undefined, functions, symbols, bigint and Date/Map/class instances). A dict or list
+# subclass is the Python analogue of a JS class instance and is refused too.
+
+
+class PlainDict(dict):
+    pass
+
+
+class PlainList(list):
+    pass
+
+
+def type_refusal(fn):
+    try:
+        fn()
+        return None
+    except TypeError as e:
+        return str(e)
+
+
+for label, patch in [
+    ("datetime", {"inputs": {"at": datetime.datetime(2026, 7, 1)}}),
+    ("date", {"inputs": {"at": datetime.date(2026, 7, 1)}}),
+    ("set", {"result": {1, 2}}),
+    ("tuple", {"result": (1, 2)}),
+    ("Decimal", {"result": {"x": decimal.Decimal("1.5")}}),
+    ("bytes", {"result": b"x"}),
+    ("object()", {"result": object()}),
+    ("function", {"inputs": {"f": len}}),
+    ("OrderedDict (dict subclass)", {"result": collections.OrderedDict(a=1)}),
+    ("dict subclass with own fields", {"result": PlainDict(a=1)}),
+    ("list subclass", {"result": PlainList([1])}),
+]:
+    fp = dict(fp0, **patch)
+    for rname, rule in (("/1", R1), ("/2", R2)):
+        msg = type_refusal(lambda: gvp_hash(fp, rule=rule))
+        ok(msg is not None and msg.startswith("unsupported type in GVP JSON"), "%s refuses %s" % (rname, label), msg or "hashed")
 
 for v in v1:
     ok(gvp_hash(v["fixedPoint"]) == v["expectedHash"] == gvp_hash(v["fixedPoint"], rule=R1), "/1 %s unchanged (default and explicit)" % v["name"])

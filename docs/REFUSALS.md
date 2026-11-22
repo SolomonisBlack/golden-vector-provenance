@@ -21,6 +21,8 @@ removed, both make it fail.
 [
   { "id": "nesting-too-deep",           "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "input nesting too deep",                                        "probe": "a fixed point whose result nests 105 levels" },
   { "id": "non-finite-number",          "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "non-finite number not allowed in GVP JSON",                     "probe": "Infinity or NaN anywhere in the fixed point" },
+  { "id": "unsupported-type",           "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "unsupported type in GVP JSON: ",                                "probe": "undefined at any depth (an object member, an array element, a sparse-array hole), or a function, symbol or bigint" },
+  { "id": "unsupported-object",         "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "unsupported object in GVP JSON: ",                              "probe": "a Date, Map, Set, typed array, boxed primitive or class instance anywhere in the fixed point" },
   { "id": "rule-unsupported",           "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "unsupported fixed-point rule set: ",                            "probe": "gvpHash(fp, { rule: \"GVP-FixedPoint/3\" }), gvpHash(fp, \"GVP-FixedPoint/3\"), or an options key other than rule: gvpHash(fp, { Rule: \"GVP-FixedPoint/2\" })" },
   { "id": "fp2-not-object",             "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: fixed point must be a JSON object",           "probe": "an array as the fixed point under GVP-FixedPoint/2" },
   { "id": "fp2-missing-member",         "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: fixed point missing required member(s): ",    "probe": "a fixed point without dataVintage under GVP-FixedPoint/2" },
@@ -50,8 +52,14 @@ Layers: `canonicalizer` and `fixed-point` refuse the bytes that would be hashed;
 unknown rule set, or a fixed point that breaks the rule set it is hashed under (`gvpHash(fp, { rule })`,
 spec §2.1.1 and §2.1.3); `carriage`, `recovery`
 and `attach` refuse a wire shape before any hash is issued or recovered; `configuration` refuses a
-misuse of the API at setup. All twenty-four reach the digest 0 times.
+misuse of the API at setup. All twenty-six reach the digest 0 times.
 
 Both member checks (`fp2-missing-member`, `fp2-extra-member`, `fp-missing-member`, `fp-extra-member`)
 compare own enumerable keys (`Object.keys`), the same set `canonicalize` hashes: an inherited or
 non-enumerable `dataVintage` counts as missing.
+
+`unsupported-type` and `unsupported-object` apply under every rule set, because a value that is not
+JSON (spec §2.1 types `inputs` and `result` as `<JSON>`) has no wire form the hash could be checked
+against. Only objects whose prototype is `Object.prototype` or `null` are plain JSON objects; a class
+instance is refused even when it holds only own data fields. `ref/py/gvp.py` raises `TypeError` with the
+same `unsupported type in GVP JSON` prefix for the Python equivalents (including `dict`/`list` subclasses).

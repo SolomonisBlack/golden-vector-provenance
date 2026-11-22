@@ -43,7 +43,8 @@ hashing: `gvpHash(fp, { rule: 'GVP-FixedPoint/2' })` throws unless `fp` has exac
 and `dataVintage` is a real `YYYY`, `YYYY-MM` or `YYYY-MM-DD` date. The hash itself is the same; only
 the check is added. Declare `fixedPointVersion: "GVP-FixedPoint/2"` beside it. `assertFixedPoint2(fp)` and
 `isConformantVintage(v)` are exported for verifiers; the Python reference has
-`gvp_hash(fp, rule="GVP-FixedPoint/2")`.
+`gvp_hash(fp, rule="GVP-FixedPoint/2")`. One difference: Python refuses `rule=None`, while in JS a
+positional `null` (`gvpHash(fp, null)`) means "no options" and hashes under `/1`.
 
 That is the whole of L1. If you already emit a signed receipt (x402, ACTA, or your own), adding
 `responseHash` to it upgrades "you paid for this URL" into "and here is proof of what came back."
