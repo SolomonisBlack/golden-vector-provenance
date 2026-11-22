@@ -244,6 +244,24 @@ for (const [label, v] of [['[1, undefined, 2]', [1, undefined, 2]], ['sparse [1,
   const pair = { s: '\ud83d\ude00' };   // a well-formed surrogate pair (U+1F600) is fine
   ok(refusal(() => canonicalize(pair)) === null && canonicalize(pair) === JSON.stringify(pair), 'a well-formed surrogate pair is accepted');
 }
+// toJSON: JSON.stringify sends what toJSON returns, canonicalize hashes the own keys. An object or array
+// that carries a toJSON method (own, non-enumerable, or on a root prototype) would hash {"x":1} while
+// the wire says {"lie":1}, so it is refused under every rule set.
+{
+  const lie = function () { return { lie: 1 }; };
+  const rootWithToJSON = Object.create(null); rootWithToJSON.toJSON = lie;
+  const viaRoot = Object.assign(Object.create(rootWithToJSON), { x: 1 });
+  const ownHidden = Object.defineProperty({ x: 1 }, 'toJSON', { value: lie, enumerable: false });
+  const arrHidden = Object.defineProperty([1], 'toJSON', { value: lie, enumerable: false });
+  ok(JSON.stringify(viaRoot) === '{"lie":1}', 'premise: JSON.stringify sends the toJSON bytes');
+  for (const [label, v] of [['toJSON on a root prototype', viaRoot], ['non-enumerable own toJSON', ownHidden], ['array with a non-enumerable toJSON', arrHidden]]) {
+    for (const [rname, rule] of [['/1', undefined], ['/2', R2]]) {
+      const msg = refusal(() => gvpHash({ ...fp0, result: v }, rule));
+      ok(msg !== null && msg.startsWith('toJSON method not allowed in GVP JSON') && digests === 0,
+         `${rname} refuses ${label}, digest x0`, msg ?? 'hashed');
+    }
+  }
+}
 {
   const bare = Object.assign(Object.create(null), { a: 1, b: [2] });
   ok(canonicalize({ ...fp0, result: bare }) === canonicalize({ ...fp0, result: { a: 1, b: [2] } }),

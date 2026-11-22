@@ -1,7 +1,7 @@
 # Changelog
 
-## Unreleased
-**Version note:** this release warrants a minor bump (0.14.0), not a patch. `canonicalize` and `gvpHash`
+## 0.14.0 (unreleased)
+**Version note:** a minor bump (0.14.0), not a patch. `canonicalize` and `gvpHash`
 now throw on inputs 0.13.0 hashed (class instances, Date/Map, nested `undefined`, sparse arrays,
 functions, symbols, lone surrogates; in Python, dict/list subclasses, non-string keys, `10**400`), and
 Python's key order changed for astral-plane member names. No valid `/1` hash changes.
@@ -22,7 +22,7 @@ Python's key order changed for astral-plane member names. No valid `/1` hash cha
   identically under `/2`, every reject-set vintage and calendar-invalid date (`2026-02-30`, `2026-13`)
   throws under `/2` with zero digests and still hashes under `/1`, and the `/1` vectors are unchanged. It
   also runs the new `tools/check-fixedpoint-2.py` against the Python reference, and prints SKIP if no
-  Python interpreter is found. The new refusals are listed in `docs/REFUSALS.md` (now 26, counting the review fixes below).
+  Python interpreter is found. The new refusals are listed in `docs/REFUSALS.md` (now 27, counting the review fixes below).
 - Review fixes to the above, before release:
   - The member check (`/2` and the middleware's `assertFixedPoint`, now one shared
     `fixedPointMembers` helper in `ref/js/gvp.mjs`) uses own enumerable keys, the set `canonicalize`
@@ -74,7 +74,14 @@ Python's key order changed for astral-plane member names. No valid `/1` hash cha
     integer with no IEEE 754 double (`10**400`) raises the same named error instead of `OverflowError`.
   - The Hono adapter recorded nothing when provenance was refused; it now calls `c.set('gvpError', ...)`,
     matching Express's `res.locals.gvpError`, and still serves the response untouched.
-  - `docs/REFUSALS.md` lists `unsupported-type` and `unsupported-object` (now 26). The README notes
+  - Fourth review: an object or array with a `toJSON` method (own, non-enumerable, or on a root
+    prototype) is refused with `toJSON method not allowed in GVP JSON`, because `JSON.stringify` would
+    send what `toJSON` returns (`{"lie":1}`) while the hash covered the own keys (`{"x":1}`). No
+    Python mirror: a `dict` has no such hook. `docs/REFUSALS.md` now lists 27 and notes that I-JSON
+    noncharacters are not checked (they hash identically in JS and Python).
+  - `tools/check-jcs.mjs` writes its NUL and U+001F probe characters as escapes, so git treats the file
+    as text; the probe is unchanged. `spec/gvp-0.2.md` §8 names `vectors/canonicalization-utf16.json`.
+  - `docs/REFUSALS.md` lists `unsupported-type` and `unsupported-object` (26 at that point). The README notes
     that Python refuses `rule=None` while JS treats a positional `null` as "no options".
   - Tests: the leap-century pair (`2000-02-29` accepted, `1900-02-29` refused) in both languages, and
     the Python half of `tools/check-fixedpoint-2.mjs` now FAILs instead of SKIPs when `CI` is set and

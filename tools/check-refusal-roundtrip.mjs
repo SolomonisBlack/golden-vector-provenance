@@ -41,6 +41,7 @@ const REFUSALS = [
   { id: 'Date value',              where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: { at: new Date(0) }, result: {}, method: 'm', dataVintage: '2026-07' }) },
   { id: 'lone surrogate',          where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: { s: String.fromCharCode(0xD800) }, method: 'm', dataVintage: '2026-07' }) },
   { id: 'inherited prototype',     where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: Object.create({ a: 1 }), method: 'm', dataVintage: '2026-07' }) },
+  { id: 'toJSON method',           where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: Object.defineProperty({ x: 1 }, 'toJSON', { value: () => ({ lie: 1 }) }), method: 'm', dataVintage: '2026-07' }) },
   { id: 'class instance',          where: 'canonicalize', probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: new (class P { constructor() { this.a = 1; } })(), method: 'm', dataVintage: '2026-07' }) },
   { id: 'missing required member', where: 'middleware',   probe: () => provenanceBlock({ endpoint: '/x', inputs: {}, result: {}, method: 'm' }) },
   { id: 'non-spec extra member',   where: 'middleware',   probe: () => provenanceBlock({ endpoint: '/v1/echo-sum', inputs: { a: 2, b: 3 }, result: { sum: 5 }, method: 'sum', dataVintage: '2026-07', extra: 1 }) },

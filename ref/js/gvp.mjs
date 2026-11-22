@@ -20,15 +20,25 @@ const MAX_DEPTH = 100;
 //   - a plain object is one whose prototype is null or a ROOT prototype (one whose own prototype is
 //     null): Object.prototype of this realm or of another one (vm context, iframe), so a cross-realm
 //     plain object hashes exactly like its JSON round trip. Cross-realm arrays pass Array.isArray.
+//   - an object or array with a toJSON method (own, non-enumerable, or on a root prototype) is refused:
+//     JSON.stringify would send what toJSON returns while this hashes the own keys.
 const LONE_SURROGATE = /\p{Cs}/u;   // with the u flag, a well-formed pair is one code point and does not match
 function jsonString(s) {
   if (LONE_SURROGATE.test(s)) throw new TypeError('unsupported type in GVP JSON: string with a lone surrogate (not I-JSON, RFC 7493 §2.1)');
   return JSON.stringify(s);
 }
+function refuseToJSON(value) {
+  if (typeof value.toJSON === 'function') {
+    throw new TypeError('toJSON method not allowed in GVP JSON: JSON.stringify would send different bytes than are hashed');
+  }
+}
 export function canonicalize(value, depth = 0) {
   if (depth > MAX_DEPTH) throw new Error('input nesting too deep');
   // Array.from, not map: map skips holes, so [1, , 2] used to emit the non-JSON bytes [1,,2].
-  if (Array.isArray(value)) return '[' + Array.from(value, v => canonicalize(v, depth + 1)).join(',') + ']';
+  if (Array.isArray(value)) {
+    refuseToJSON(value);
+    return '[' + Array.from(value, v => canonicalize(v, depth + 1)).join(',') + ']';
+  }
   if (value && typeof value === 'object') {
     const proto = Object.getPrototypeOf(value);
     if (proto !== null && Object.getPrototypeOf(proto) !== null) {
@@ -36,6 +46,7 @@ export function canonicalize(value, depth = 0) {
       const name = ctor && typeof ctor.value === 'function' && ctor.value.name ? ctor.value.name : 'object with a non-plain prototype';
       throw new TypeError(`unsupported object in GVP JSON: ${name} (only plain objects and arrays are JSON values)`);
     }
+    refuseToJSON(value);   // after the prototype check, so a Date still reports "Date"
     return '{' + Object.keys(value).sort()
       .map(k => jsonString(k) + ':' + canonicalize(value[k], depth + 1)).join(',') + '}';
   }

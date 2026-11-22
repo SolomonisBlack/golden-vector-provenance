@@ -592,7 +592,9 @@ values. Schema: `schema/revocation-list.schema.json`.
 ## 8. Conformance test suite
 
 `vectors/canonicalization.json` holds the input fixed points; `vectors/expected.json` holds the
-canonical-hash fixtures. An implementation is **L1-conformant** iff it reproduces every `expectedHash`.
+canonical-hash fixtures. `vectors/canonicalization-utf16.json` is a standalone canonicalizer vector
+(member names sorted by UTF-16 code units, §2.2) that carries its own `canonical` bytes and `expectedHash`;
+it is not an input to the generated fixtures. An implementation is **L1-conformant** iff it reproduces every `expectedHash`.
 L2 conformance additionally requires reproducing the attestation vectors in `vectors/attestation.json`,
 `vectors/attestation-v2.json` and `vectors/attestation-v3.json` (sign-and-verify round trips and a
 cross-implementation verify), and reaching the expected outcome (§6.3) for every case in
