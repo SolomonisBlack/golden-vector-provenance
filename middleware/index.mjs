@@ -158,6 +158,9 @@ export function honoProvenance(buildFixedPoint, { resultCarriage = 'member' } = 
         status: c.res.status,
         headers,
       });
-    } catch { /* provenance must never break serving */ }
+    } catch (err) {
+      // provenance must never break serving — keep the answer, record why (as Express's res.locals.gvpError)
+      if (typeof c.set === 'function') c.set('gvpError', String(err));
+    }
   };
 }

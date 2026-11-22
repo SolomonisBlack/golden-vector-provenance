@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { canonicalize, isConformantVintage, gvpHash, hooks, VINTAGE_RE } from '../ref/js/gvp.mjs';
 import { assertFixedPoint, provenanceBlock } from '../middleware/index.mjs';
 
@@ -193,6 +194,12 @@ const nonJson = [
   ['Uint8Array', { result: new Uint8Array([1]) }, 'unsupported object in GVP JSON: Uint8Array'],
   ['boxed String', { result: { s: new String('x') } }, 'unsupported object in GVP JSON: String'], // eslint-disable-line no-new-wrappers
   ['class instance with own fields', { result: new Plain() }, 'unsupported object in GVP JSON: Plain'],
+  ['object with an inherited prototype', { result: Object.create({ a: 1 }) }, 'unsupported object in GVP JSON: '],
+  ['lone surrogate string', { result: { s: 'a\ud800b' } }, 'unsupported type in GVP JSON: string with a lone surrogate'],
+  ['lone surrogate key', { result: { ['\udc00x']: 1 } }, 'unsupported type in GVP JSON: string with a lone surrogate'],
+  ['cross-realm Date', { inputs: { at: vm.runInNewContext('new Date(0)') } }, 'unsupported object in GVP JSON: Date'],
+  ['cross-realm Map', { result: vm.runInNewContext('new Map([["a", 1]])') }, 'unsupported object in GVP JSON: Map'],
+  ['cross-realm class instance', { result: vm.runInNewContext('new (class Q { constructor() { this.a = 1; } })()') }, 'unsupported object in GVP JSON: Q'],
 ];
 for (const [label, patch, want] of nonJson) {
   const fp = { ...fp0, ...patch };
@@ -214,6 +221,28 @@ for (const [label, v] of [['[1, undefined, 2]', [1, undefined, 2]], ['sparse [1,
   const msg = refusal(() => provenanceBlock({ ...fp0, inputs: { a: undefined } }));
   ok(msg !== null && msg.startsWith('unsupported type in GVP JSON: undefined') && digests === 0,
      'middleware provenanceBlock refuses a nested undefined, digest x0', msg ?? 'issued a block');
+}
+// Plain objects and arrays from another realm (vm context, iframe, worker message) are plain JSON data:
+// their root prototype is that realm's Object.prototype. Accepted, bytes identical to a JSON round trip.
+{
+  const rt = v => JSON.parse(JSON.stringify(v));
+  const attempt = f => { try { return f(); } catch (e) { return `threw: ${e.message}`; } };   // a regression FAILs, not crashes
+  const obj = vm.runInNewContext('({ a: 1, b: [2, { c: 3 }] })');
+  const cObj = attempt(() => canonicalize(obj));
+  ok(cObj === '{"a":1,"b":[2,{"c":3}]}' && cObj === canonicalize(rt(obj)),
+     'cross-realm plain object canonicalizes like its JSON round trip', cObj);
+  const arr = vm.runInNewContext('[1, { x: [true, null, { y: "s" }] }, []]');
+  const cArr = attempt(() => canonicalize(arr));
+  ok(cArr === '[1,{"x":[true,null,{"y":"s"}]},[]]' && cArr === canonicalize(rt(arr)),
+     'cross-realm array canonicalizes as an array, like its JSON round trip', cArr);
+  const fpVm = vm.runInNewContext('({ endpoint: "/v1/x", inputs: { q: [1, { r: 2 }] }, result: { a: { b: [3] } }, method: "m", dataVintage: "2026-07" })');
+  const h2 = attempt(() => gvpHash(fpVm, R2)), h1 = attempt(() => gvpHash(fpVm));
+  ok(h2 === gvpHash(rt(fpVm), R2) && h1 === hash(rt(fpVm)),
+     'cross-realm /2 fixed point hashes identically to its JSON round trip (/1 and /2)', `${h1} | ${h2}`);
+}
+{
+  const pair = { s: '\ud83d\ude00' };   // a well-formed surrogate pair (U+1F600) is fine
+  ok(refusal(() => canonicalize(pair)) === null && canonicalize(pair) === JSON.stringify(pair), 'a well-formed surrogate pair is accepted');
 }
 {
   const bare = Object.assign(Object.create(null), { a: 1, b: [2] });

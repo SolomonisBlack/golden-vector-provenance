@@ -1,0 +1,19 @@
+[
+  {
+    "name": "utf16-key-order-astral-vs-bmp",
+    "note": "U+1F600 is the surrogate pair D83D DE00; U+FF5E is the single unit FF5E. RFC 8785 sorts by UTF-16 code units, so U+1F600 sorts first; code-point order would put U+FF5E first. A valid fixed point under GVP-FixedPoint/1 and /2. Standalone on purpose: not an input to tools/gen-vectors*.mjs or gen-attestation*.mjs, so the frozen vectors/expected.json and the attestation fixtures are unaffected.",
+    "fixedPoint": {
+      "endpoint": "/v1/utf16-key-order",
+      "inputs": {},
+      "result": {
+        "😀": 1,
+        "～": 2,
+        "a": 3
+      },
+      "method": "canonicalizer probe: RFC 8785 sorts member names by UTF-16 code units",
+      "dataVintage": "2026-07"
+    },
+    "canonical": "{\"dataVintage\":\"2026-07\",\"endpoint\":\"/v1/utf16-key-order\",\"inputs\":{},\"method\":\"canonicalizer probe: RFC 8785 sorts member names by UTF-16 code units\",\"result\":{\"a\":3,\"😀\":1,\"～\":2}}",
+    "expectedHash": "sha256:6f3807420f8ca5e351a878bdf3f64a98f67a5594551472af7e0986a197c3a6cf"
+  }
+]

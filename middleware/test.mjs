@@ -100,6 +100,17 @@ throws('honoProvenance requires a function', () => honoProvenance(123));
   const parsed = await c.res.clone().json();
   eq('hono body intact after cl drop', parsed.extensions[EXTENSION_KEY].responseHash, EXPECTED);
 }
+{
+  // a refused fixed point still serves the body unchanged, and the error is recorded like Express's
+  // res.locals.gvpError (c.set('gvpError', ...)), not dropped without a trace
+  const vars = {};
+  const original = new Response(JSON.stringify({ result: { selfEmploymentTax: 11303.64 } }),
+    { status: 200, headers: { 'content-type': 'application/json' } });
+  const c = { res: original, set: (k, v) => { vars[k] = v; } };
+  await honoProvenance(() => ({ ...FP, inputs: { a: undefined } }))(c, async () => {});
+  truthy('hono serves the response untouched when provenance is refused', c.res === original);
+  truthy('hono records the refusal as gvpError', typeof vars.gvpError === 'string' && vars.gvpError.startsWith('TypeError: unsupported type in GVP JSON'));
+}
 
 // 4b. Structural integrity (review on x402-foundation/x402#3234): the fixed point is FIXED, not
 //     self-declared. The attack: drop `inputs` from both the hash AND the declared list so a bare-200

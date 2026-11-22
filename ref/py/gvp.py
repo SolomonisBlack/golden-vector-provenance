@@ -37,7 +37,10 @@ def _num(v):
     All values are formatted through float(), so an int outside +-2^53 rounds the way JS parsing does."""
     if isinstance(v, bool):  # bool subclasses int — handle first
         return "true" if v else "false"
-    x = float(v)
+    try:
+        x = float(v)
+    except OverflowError:  # e.g. 10**400: no IEEE 754 double exists, so it is not I-JSON (RFC 7493)
+        raise TypeError("unsupported type in GVP JSON: integer with no IEEE 754 double (not I-JSON, RFC 7493)")
     if x != x or x in (float("inf"), float("-inf")):
         raise ValueError("non-finite number not allowed in GVP JSON")
     if x == 0.0:
@@ -70,6 +73,24 @@ def _str(s):
     return json.dumps(s, ensure_ascii=False, separators=(",", ":"))
 
 
+def _json_str(s):
+    # A canonical string or member name: refuse a lone surrogate (not I-JSON, RFC 7493 §2.1), as the JS
+    # reference does. Python cannot encode one as UTF-8; before this check the hash step raised a bare
+    # UnicodeEncodeError.
+    try:
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        raise TypeError("unsupported type in GVP JSON: string with a lone surrogate (not I-JSON, RFC 7493 §2.1)")
+    return _str(s)
+
+
+def _utf16_key(k):
+    # RFC 8785 §3.2.3 sorts member names by UTF-16 code units. Big-endian UTF-16 bytes compare in exactly
+    # that order (each unit is two bytes, most significant first; a proper prefix sorts first in both).
+    # Code-point order differs for astral characters: U+1F600 (D83D DE00) sorts before U+FF5E here.
+    return k.encode("utf-16-be")
+
+
 def canonicalize(value, depth=0):
     if depth > MAX_DEPTH:
         raise ValueError("input nesting too deep")
@@ -80,12 +101,17 @@ def canonicalize(value, depth=0):
     if isinstance(value, (int, float)):
         return _num(value)
     if isinstance(value, str):
-        return _str(value)
+        return _json_str(value)
     if type(value) is list:  # exact type: a list subclass is not a JSON value (JS: class instance)
         return "[" + ",".join(canonicalize(v, depth + 1) for v in value) + "]"
     if type(value) is dict:  # exact type: OrderedDict and other dict subclasses are refused below
-        keys = sorted(value.keys())
-        return "{" + ",".join(_str(k) + ":" + canonicalize(value[k], depth + 1) for k in keys) + "}"
+        for k in value:  # JSON member names are strings; {1: 2} used to emit the non-JSON {1:2}
+            if not isinstance(k, str):
+                raise TypeError("unsupported type in GVP JSON: non-string object key %s (%s)"
+                                % (repr(k)[:40], type(k).__name__))
+        names = {k: _json_str(k) for k in value}  # refuses a lone surrogate before sorting
+        keys = sorted(value, key=_utf16_key)
+        return "{" + ",".join(names[k] + ":" + canonicalize(value[k], depth + 1) for k in keys) + "}"
     raise TypeError("unsupported type in GVP JSON: %r" % type(value))
 
 

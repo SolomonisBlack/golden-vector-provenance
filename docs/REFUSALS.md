@@ -21,8 +21,8 @@ removed, both make it fail.
 [
   { "id": "nesting-too-deep",           "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "input nesting too deep",                                        "probe": "a fixed point whose result nests 105 levels" },
   { "id": "non-finite-number",          "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "non-finite number not allowed in GVP JSON",                     "probe": "Infinity or NaN anywhere in the fixed point" },
-  { "id": "unsupported-type",           "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "unsupported type in GVP JSON: ",                                "probe": "undefined at any depth (an object member, an array element, a sparse-array hole), or a function, symbol or bigint" },
-  { "id": "unsupported-object",         "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "unsupported object in GVP JSON: ",                              "probe": "a Date, Map, Set, typed array, boxed primitive or class instance anywhere in the fixed point" },
+  { "id": "unsupported-type",           "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "unsupported type in GVP JSON: ",                                "probe": "undefined at any depth (an object member, an array element, a sparse-array hole), a function, symbol or bigint, or a string or member name with a lone surrogate" },
+  { "id": "unsupported-object",         "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "unsupported object in GVP JSON: ",                              "probe": "a Date, Map, Set, typed array, boxed primitive, class instance or Object.create(proto) anywhere in the fixed point" },
   { "id": "rule-unsupported",           "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "unsupported fixed-point rule set: ",                            "probe": "gvpHash(fp, { rule: \"GVP-FixedPoint/3\" }), gvpHash(fp, \"GVP-FixedPoint/3\"), or an options key other than rule: gvpHash(fp, { Rule: \"GVP-FixedPoint/2\" })" },
   { "id": "fp2-not-object",             "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: fixed point must be a JSON object",           "probe": "an array as the fixed point under GVP-FixedPoint/2" },
   { "id": "fp2-missing-member",         "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: fixed point missing required member(s): ",    "probe": "a fixed point without dataVintage under GVP-FixedPoint/2" },
@@ -60,6 +60,14 @@ non-enumerable `dataVintage` counts as missing.
 
 `unsupported-type` and `unsupported-object` apply under every rule set, because a value that is not
 JSON (spec §2.1 types `inputs` and `result` as `<JSON>`) has no wire form the hash could be checked
-against. Only objects whose prototype is `Object.prototype` or `null` are plain JSON objects; a class
-instance is refused even when it holds only own data fields. `ref/py/gvp.py` raises `TypeError` with the
-same `unsupported type in GVP JSON` prefix for the Python equivalents (including `dict`/`list` subclasses).
+against. A plain JSON object is one whose prototype is `null` or a root prototype (a prototype whose own
+prototype is `null`): `Object.prototype` of this realm or of another one, so an object built in a `vm`
+context or an iframe hashes exactly like its JSON round trip. A class instance is refused even when it
+holds only own data fields. A lone surrogate in a string or member name is refused because RFC 8785
+requires I-JSON input (RFC 7493 §2.1).
+
+`ref/py/gvp.py` raises `TypeError` with the same `unsupported type in GVP JSON` prefix for the Python
+equivalents: `dict`/`list` subclasses, datetime, set, tuple, Decimal, bytes, functions, a non-string
+dict key (`{1: 2}`, `{None: 1}`), a lone surrogate, and an integer with no IEEE 754 double
+(`10**400`). `tools/check-refusal-drift.mjs` scans the two JS modules only; the Python refusals are
+pinned by `tools/check-fixedpoint-2.py`.

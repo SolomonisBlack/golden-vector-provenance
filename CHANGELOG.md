@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+**Version note:** this release warrants a minor bump (0.14.0), not a patch. `canonicalize` and `gvpHash`
+now throw on inputs 0.13.0 hashed (class instances, Date/Map, nested `undefined`, sparse arrays,
+functions, symbols, lone surrogates; in Python, dict/list subclasses, non-string keys, `10**400`), and
+Python's key order changed for astral-plane member names. No valid `/1` hash changes.
+
 ### Added
 - **`gvpHash(fp, { rule })` enforces the rule set it hashes under.** `rule` is `"GVP-FixedPoint/1"`
   (the default; output and behaviour unchanged byte for byte) or `"GVP-FixedPoint/2"`, which first runs
@@ -46,6 +51,29 @@
     instead of issuing a block over bytes no wire body carries. The Express and Hono adapters catch
     the throw and serve the response without the provenance block, as they do for every other
     refusal (`middleware/index.mjs`, "provenance must never break serving").
+  - Third review: plain objects and arrays from another realm (a `vm` context, an iframe) are accepted
+    again and hash exactly like their JSON round trip (01b3861 had refused them; 0.13.0 accepted them).
+    The rule is now "prototype is `null` or a root prototype"; Date, Map, class instances and
+    `Object.create({ a: 1 })` are still refused, in any realm. A string or member name with a lone
+    surrogate is refused in JS and Python (`unsupported type in GVP JSON: string with a lone
+    surrogate`), because RFC 8785 requires I-JSON input (RFC 7493 §2.1). JS used to hash it as an
+    escaped `\ud800`; Python raised a bare `UnicodeEncodeError`.
+  - **Python key order fixed (`ref/py/gvp.py`).** Member names are sorted by UTF-16 code units, as
+    RFC 8785 §3.2.3 requires and the JS reference already did. Python sorted by code point, so
+    `{"😀": 1, "～": 2, "a": 3}` canonicalized as `{"a":3,"～":2,"😀":1}` instead of
+    `{"a":3,"😀":1,"～":2}`. Only objects with member names above U+FFFF next to names in
+    U+E000-U+FFFF are affected; none of the published vectors has one. New vector
+    `vectors/canonicalization-utf16.json` pins it and is checked by `tools/check-js.mjs`,
+    `tools/check-jcs.mjs` (against the independent RFC 8785 library) and `tools/check-fixedpoint-2.py`.
+    It is a separate file on purpose: `vectors/canonicalization.json` is the input to
+    `tools/gen-vectors.mjs` (the frozen `vectors/expected.json`), `gen-vectors-v2.mjs` and the three
+    `gen-attestation*.mjs` generators, so a new entry there would change those fixtures on the next run.
+  - Python: a non-string dict key (`{1: 2}`, `{None: 1}`, `{True: 1}`) used to hash as the non-JSON
+    `{1:2}` / `{null:1}` / `{true:1}`, and mixed key types raised a bare `'<' not supported`. All now
+    raise `unsupported type in GVP JSON: non-string object key`; `str` subclasses are still keys. An
+    integer with no IEEE 754 double (`10**400`) raises the same named error instead of `OverflowError`.
+  - The Hono adapter recorded nothing when provenance was refused; it now calls `c.set('gvpError', ...)`,
+    matching Express's `res.locals.gvpError`, and still serves the response untouched.
   - `docs/REFUSALS.md` lists `unsupported-type` and `unsupported-object` (now 26). The README notes
     that Python refuses `rule=None` while JS treats a positional `null` as "no options".
   - Tests: the leap-century pair (`2000-02-29` accepted, `1900-02-29` refused) in both languages, and

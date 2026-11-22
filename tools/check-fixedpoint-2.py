@@ -12,7 +12,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "ref", "py"))
-from gvp import gvp_hash, is_conformant_vintage, VINTAGE_GRAMMAR  # noqa: E402
+from gvp import canonicalize, gvp_hash, is_conformant_vintage, VINTAGE_GRAMMAR  # noqa: E402
 
 R1, R2 = "GVP-FixedPoint/1", "GVP-FixedPoint/2"
 fails = 0
@@ -132,6 +132,40 @@ for label, patch in [
     for rname, rule in (("/1", R1), ("/2", R2)):
         msg = type_refusal(lambda: gvp_hash(fp, rule=rule))
         ok(msg is not None and msg.startswith("unsupported type in GVP JSON"), "%s refuses %s" % (rname, label), msg or "hashed")
+
+# JSON object keys are strings: a non-string dict key used to hash as {1:2} / {null:1} / {true:1}, and
+# mixed key types raised a bare "<" TypeError from sorted().
+for label, obj in [("int key", {1: 2}), ("None key", {None: 1}), ("bool key", {True: 1}),
+                   ("float key", {1.5: 1}), ("mixed int and str keys", {1: 2, "a": 3})]:
+    msg = type_refusal(lambda: canonicalize(dict(fp0, inputs=obj)))
+    ok(msg is not None and msg.startswith("unsupported type in GVP JSON: non-string object key"), "refuses %s" % label, msg or "hashed")
+
+
+class Key(str):
+    pass
+
+
+ok(canonicalize({Key("b"): 1, "a": 2}) == '{"a":2,"b":1}', "a str-subclass key is a string key")
+
+# RFC 8785 §3.2.3 sorts member names by UTF-16 code units, not code points. U+1F600 is D83D DE00 in
+# UTF-16 and sorts before U+FF5E; by code point it would sort after.
+GRIN, TILDE = chr(0x1F600), chr(0xFF5E)
+ok(canonicalize({GRIN: 1, TILDE: 2, "a": 3}) == '{"a":3,"%s":1,"%s":2}' % (GRIN, TILDE), "keys sort by UTF-16 code units")
+for v in read("canonicalization-utf16.json"):
+    ok(canonicalize(v["fixedPoint"]) == v["canonical"] and gvp_hash(v["fixedPoint"]) == v["expectedHash"] == gvp_hash(v["fixedPoint"], rule=R2),
+       "canonicalization-utf16.json %s reproduces (canonical and hash, /1 and /2)" % v["name"])
+
+# Not I-JSON (RFC 7493), which RFC 8785 requires of its input: a lone surrogate, and an integer with no
+# double. Both now raise the named error instead of UnicodeEncodeError / OverflowError.
+for label, patch in [("lone surrogate string", {"result": {"s": "a" + chr(0xD800) + "b"}}),
+                     ("lone surrogate key", {"result": {chr(0xDC00) + "x": 1}}),
+                     ("10**400", {"result": {"n": 10 ** 400}}),
+                     ("-10**400", {"result": {"n": -(10 ** 400)}})]:
+    fp = dict(fp0, **patch)
+    for rname, rule in (("/1", R1), ("/2", R2)):
+        msg = type_refusal(lambda: gvp_hash(fp, rule=rule))
+        ok(msg is not None and msg.startswith("unsupported type in GVP JSON"), "%s refuses %s" % (rname, label), msg or "hashed")
+ok(canonicalize({"n": 10 ** 300}) == '{"n":1e+300}', "10**300 still has a double and is accepted")
 
 for v in v1:
     ok(gvp_hash(v["fixedPoint"]) == v["expectedHash"] == gvp_hash(v["fixedPoint"], rule=R1), "/1 %s unchanged (default and explicit)" % v["name"])

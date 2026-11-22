@@ -12,25 +12,36 @@ const MAX_DEPTH = 100;
 //   - numbers: ECMAScript Number->String (integers have no decimal point; no +; no trailing zeros)
 //   - booleans/null: true|false|null
 //   - anything else is not a JSON value (spec §2.1 types inputs/result as <JSON>) and is refused at any
-//     depth: undefined (including a sparse-array hole), function, symbol, bigint, and any object whose
-//     prototype is not Object.prototype or null (Date, Map, Set, typed arrays, boxed primitives, class
-//     instances). Hashing them would bind bytes no wire body carries (Date -> {}, [undefined] -> []).
-//     ref/py/gvp.py refuses the same set with the same message prefix.
+//     depth: undefined (including a sparse-array hole), function, symbol, bigint, a string or member name
+//     with a lone surrogate (not I-JSON, RFC 7493 §2.1, which RFC 8785 requires of its input), and any
+//     object that is not a plain object (Date, Map, Set, typed arrays, boxed primitives, class
+//     instances, Object.create(proto)). Hashing them would bind bytes no wire body carries
+//     (Date -> {}, [undefined] -> []). ref/py/gvp.py refuses the same set with the same message prefix.
+//   - a plain object is one whose prototype is null or a ROOT prototype (one whose own prototype is
+//     null): Object.prototype of this realm or of another one (vm context, iframe), so a cross-realm
+//     plain object hashes exactly like its JSON round trip. Cross-realm arrays pass Array.isArray.
+const LONE_SURROGATE = /\p{Cs}/u;   // with the u flag, a well-formed pair is one code point and does not match
+function jsonString(s) {
+  if (LONE_SURROGATE.test(s)) throw new TypeError('unsupported type in GVP JSON: string with a lone surrogate (not I-JSON, RFC 7493 §2.1)');
+  return JSON.stringify(s);
+}
 export function canonicalize(value, depth = 0) {
   if (depth > MAX_DEPTH) throw new Error('input nesting too deep');
   // Array.from, not map: map skips holes, so [1, , 2] used to emit the non-JSON bytes [1,,2].
   if (Array.isArray(value)) return '[' + Array.from(value, v => canonicalize(v, depth + 1)).join(',') + ']';
   if (value && typeof value === 'object') {
     const proto = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) {
-      const name = typeof proto.constructor === 'function' && proto.constructor.name ? proto.constructor.name : 'non-plain';
+    if (proto !== null && Object.getPrototypeOf(proto) !== null) {
+      const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor');
+      const name = ctor && typeof ctor.value === 'function' && ctor.value.name ? ctor.value.name : 'object with a non-plain prototype';
       throw new TypeError(`unsupported object in GVP JSON: ${name} (only plain objects and arrays are JSON values)`);
     }
     return '{' + Object.keys(value).sort()
-      .map(k => JSON.stringify(k) + ':' + canonicalize(value[k], depth + 1)).join(',') + '}';
+      .map(k => jsonString(k) + ':' + canonicalize(value[k], depth + 1)).join(',') + '}';
   }
   if (typeof value === 'number' && !isFinite(value)) throw new Error('non-finite number not allowed in GVP JSON');
-  if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+  if (typeof value === 'string') return jsonString(value);
+  if (value !== null && typeof value !== 'number' && typeof value !== 'boolean') {
     throw new TypeError(`unsupported type in GVP JSON: ${typeof value}`);
   }
   return JSON.stringify(value);

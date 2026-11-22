@@ -4,7 +4,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gvpHash } from '../ref/js/gvp.mjs';
+import { canonicalize, gvpHash } from '../ref/js/gvp.mjs';
 import { attestationPayload, verifyAttest } from '../ref/js/attest.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -16,6 +16,15 @@ const expected = JSON.parse(readFileSync(join(vDir, 'expected.json'), 'utf8'));
 for (const v of expected) {
   const got = gvpHash(v.fixedPoint);
   if (got !== v.expectedHash) { fails++; console.error(`L1 MISMATCH ${v.name}: ${got} != ${v.expectedHash}`); }
+}
+
+// L1 canonicalizer probe outside the frozen set: vectors/canonicalization-utf16.json (UTF-16 code-unit
+// key order, RFC 8785 §3.2.3). Canonical bytes and hash must both reproduce.
+const utf16 = JSON.parse(readFileSync(join(vDir, 'canonicalization-utf16.json'), 'utf8'));
+for (const v of utf16) {
+  if (canonicalize(v.fixedPoint) !== v.canonical || gvpHash(v.fixedPoint) !== v.expectedHash) {
+    fails++; console.error(`L1 MISMATCH canonicalization-utf16.json ${v.name}`);
+  }
 }
 
 // L2: payload canonicalizes identically + the attestation signature verifies under the published key.
@@ -36,5 +45,5 @@ for (const fname of ['attestation.json', 'attestation-v2.json']) {
 
 // Both vector files MUST be present: 8 (/1) + 8 (/2). A silently-missing file must not read as green.
 if (l2 !== 16) { fails++; console.error(`L2 VECTOR COUNT ${l2} != 16 — a vector file is missing`); }
-console.log(`JS conformance: ${expected.length} L1 + ${l2} L2 vectors, ${fails} failures`);
+console.log(`JS conformance: ${expected.length} L1 + ${utf16.length} UTF-16 key-order + ${l2} L2 vectors, ${fails} failures`);
 process.exit(fails ? 1 : 0);
