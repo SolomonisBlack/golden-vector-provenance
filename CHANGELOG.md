@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.0 (unreleased)
+## 0.14.0, 2026-11-22
 **Version note:** a minor bump (0.14.0), not a patch. `canonicalize` and `gvpHash`
 now throw on inputs 0.13.0 hashed (class instances, Date/Map, nested `undefined`, sparse arrays,
 functions, symbols, lone surrogates; in Python, dict/list subclasses, non-string keys, `10**400`), and
