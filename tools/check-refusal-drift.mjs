@@ -63,6 +63,12 @@ const deep = (() => { let v = { x: 1 }; for (let i = 0; i < 105; i++) v = { n: v
 const PROBES = {
   'nesting-too-deep':             () => gvpHash({ ...WV, result: deep }),
   'non-finite-number':            () => gvpHash({ ...WV, result: { x: Infinity } }),
+  'rule-unsupported':             () => gvpHash(WV, { rule: 'GVP-FixedPoint/3' }),
+  'fp2-not-object':               () => gvpHash([WV], { rule: 'GVP-FixedPoint/2' }),
+  'fp2-missing-member':           () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm' }, { rule: 'GVP-FixedPoint/2' }),
+  'fp2-extra-member':             () => gvpHash({ ...WV, extra: 1 }, { rule: 'GVP-FixedPoint/2' }),
+  'fp2-vintage-grammar':          () => gvpHash({ ...WV, dataVintage: '2026.0' }, { rule: 'GVP-FixedPoint/2' }),
+  'fp2-vintage-not-a-date':       () => gvpHash({ ...WV, dataVintage: '2026-02-30' }, { rule: 'GVP-FixedPoint/2' }),
   'fp-not-object':                () => provenanceBlock([1]),
   'fp-missing-member':            () => provenanceBlock({ endpoint: '/x', inputs: {}, result: {}, method: 'm' }),
   'fp-extra-member':              () => provenanceBlock({ ...WV, extra: 1 }),

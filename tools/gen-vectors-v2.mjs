@@ -10,26 +10,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { canonicalize } from '../ref/js/gvp.mjs';
-
-const VINTAGE_RE = /^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$/;
-
-// Real calendar date at the stated precision (spec §2.1.3).
-export function isConformantVintage(v) {
-  if (typeof v !== 'string' || !VINTAGE_RE.test(v)) return false;
-  const [y, m, d] = v.split('-').map(Number);
-  if (y < 1 || y > 9999) return false;
-  if (m !== undefined && (m < 1 || m > 12)) return false;
-  if (d !== undefined) {
-    const dim = new Date(Date.UTC(y, m, 0)).getUTCDate(); // day 0 of next month = last day of m
-    if (d < 1 || d > dim) return false;
-  }
-  return true;
-}
+// The vintage grammar and calendar check live in the reference implementation (one copy).
+import { canonicalize, isConformantVintage, VINTAGE_RE } from '../ref/js/gvp.mjs';
 
 const hash = fp => 'sha256:' + createHash('sha256').update(canonicalize(fp), 'utf8').digest('hex');
 
-// Only generate when run directly — check-fixedpoint-2.mjs imports isConformantVintage from here.
+// Only generate when run directly (importing this module must not rewrite the vectors).
 const RUN_DIRECTLY = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (RUN_DIRECTLY) { generate(); }
 

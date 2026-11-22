@@ -1,0 +1,86 @@
+"""Python half of tools/check-fixedpoint-2.mjs: gvp_hash(fp, rule=...) in ref/py/gvp.py enforces
+GVP-FixedPoint/2 (spec §2.1.3) and leaves /1 byte-for-byte unchanged. Same cases as the JS gate.
+
+Run: py -3 -B tools/check-fixedpoint-2.py   (check-fixedpoint-2.mjs runs it when Python is present)
+"""
+import json
+import os
+import sys
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(ROOT, "ref", "py"))
+from gvp import gvp_hash, is_conformant_vintage, VINTAGE_GRAMMAR  # noqa: E402
+
+R1, R2 = "GVP-FixedPoint/1", "GVP-FixedPoint/2"
+fails = 0
+
+
+def read(name):
+    with open(os.path.join(ROOT, "vectors", name), "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def ok(cond, label, detail=""):
+    global fails
+    if not cond:
+        fails += 1
+    print("%s  py %s%s" % ("ok  " if cond else "FAIL", label, ("  -- " + detail) if detail else ""))
+
+
+def refusal(fn):
+    try:
+        fn()
+        return None
+    except ValueError as e:
+        return str(e)
+
+
+v2 = read("expected-v2.json")
+v1 = read("expected.json")
+fp0 = v2["vectors"][0]["fixedPoint"]
+
+ok(VINTAGE_GRAMMAR == v2["vintageGrammar"], "vintage grammar equals the one in expected-v2.json")
+# empty-containers-and-key-order carries zzz/aaa to test key ordering; vectors/canonicalization.json
+# marks it canonicalizer-only, not a valid fixed point (spec §2.1 closed set), so /2 MUST refuse it.
+CANON_ONLY = "empty-containers-and-key-order"
+for v in v2["vectors"]:
+    if v["name"] == CANON_ONLY:
+        msg = refusal(lambda: gvp_hash(v["fixedPoint"], rule=R2))
+        ok(msg is not None and "non-spec member(s): zzz, aaa" in msg, "/2 refuses canonicalizer-only %s (extra members)" % v["name"], msg or "hashed")
+        ok(gvp_hash(v["fixedPoint"], rule=R1) == v["responseHash"], "/1 still hashes %s identically" % v["name"])
+    else:
+        ok(gvp_hash(v["fixedPoint"], rule=R2) == v["responseHash"], "/2 hashes %s identically" % v["name"])
+ok(sum(v["name"] == CANON_ONLY for v in v2["vectors"]) == 1, "exactly one canonicalizer-only vector in expected-v2.json")
+for r in v2["rejectVintages"]:
+    fp = dict(fp0, dataVintage=r["value"])
+    msg = refusal(lambda: gvp_hash(fp, rule=R2))
+    ok(msg is not None and msg.startswith("GVP-FixedPoint/2: dataVintage"), "/2 refuses %s" % json.dumps(r["value"]), msg or "hashed")
+    ok(gvp_hash(fp) == gvp_hash(fp, rule=R1), "/1 still hashes %s" % json.dumps(r["value"]))
+for bad in ["2026-02-30", "2026-13", "2025-02-29", "2026-00", "0000", "0001-02-29"]:
+    msg = refusal(lambda: gvp_hash(dict(fp0, dataVintage=bad), rule=R2))
+    ok(msg is not None and "real calendar date" in msg, "/2 refuses %s as not a real calendar date" % json.dumps(bad), msg or "hashed")
+for bad in ["2026\n", "2026-7", "".join(map(chr, (0x662, 0x660, 0x662, 0x666)))]:
+    ok(refusal(lambda: gvp_hash(dict(fp0, dataVintage=bad), rule=R2)) is not None, "/2 refuses %s (grammar)" % json.dumps(bad))
+for good in ["2026", "2026-07", "2026-07-01", "2000-02-29", "0004-02-29"]:
+    ok(is_conformant_vintage(good), "accept %s" % json.dumps(good))
+
+four = {k: fp0[k] for k in fp0 if k != "dataVintage"}
+for label, fp, want in [
+    ("missing dataVintage", four, "missing required member(s): dataVintage"),
+    ("extra member", dict(fp0, computedAt="2026-07-01"), "non-spec member(s): computedAt"),
+    ("array fixed point", [fp0], "must be a JSON object"),
+    ("null fixed point", None, "must be a JSON object"),
+    ("numeric dataVintage", dict(fp0, dataVintage=2026), "got int"),
+]:
+    msg = refusal(lambda: gvp_hash(fp, rule=R2))
+    ok(msg is not None and want in msg, "/2 refuses %s" % label, msg or "hashed")
+for rule in ["GVP-FixedPoint/3", "gvp-fixedpoint/2", "", None]:
+    msg = refusal(lambda: gvp_hash(fp0, rule=rule))
+    ok(msg is not None and msg.startswith("unsupported fixed-point rule set"), "unknown rule %s refused" % json.dumps(rule), msg or "hashed")
+
+for v in v1:
+    ok(gvp_hash(v["fixedPoint"]) == v["expectedHash"] == gvp_hash(v["fixedPoint"], rule=R1), "/1 %s unchanged (default and explicit)" % v["name"])
+    ok(refusal(lambda: gvp_hash(v["fixedPoint"], rule=R2)) is not None, "/1 %s is refused under /2" % v["name"])
+
+print("\n%s: %d failure(s)" % ("PASS" if fails == 0 else "FAIL", fails))
+sys.exit(1 if fails else 0)

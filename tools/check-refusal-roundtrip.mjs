@@ -44,6 +44,14 @@ const REFUSALS = [
   { id: 'endpoint not a string',   where: 'middleware',   probe: () => assertFixedPoint({ endpoint: 42, inputs: {}, result: {}, method: 'm', dataVintage: '2026-07' }) },
   { id: 'method not a string',     where: 'middleware',   probe: () => assertFixedPoint({ endpoint: '/x', inputs: {}, result: {}, method: 42, dataVintage: '2026-07' }) },
   { id: 'dataVintage not a string',where: 'middleware',   probe: () => assertFixedPoint({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: 42 }) },
+  // gvpHash(fp, { rule }) (spec §2.1.1, §2.1.3): an unknown rule set, and a fixed point that breaks
+  // GVP-FixedPoint/2, are refused before the digest.
+  { id: 'unsupported rule set',    where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026-07' }, { rule: 'GVP-FixedPoint/3' }) },
+  { id: '/2 non-object',           where: 'rule-set',     probe: () => gvpHash([1], { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 missing member',       where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm' }, { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 extra member',         where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026-07', extra: 1 }, { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 vintage grammar',      where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026.0' }, { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 vintage not a date',   where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026-02-30' }, { rule: 'GVP-FixedPoint/2' }) },
 ];
 
 // ---------------------------------------------------------------------------

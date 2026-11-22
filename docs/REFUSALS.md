@@ -21,6 +21,12 @@ removed, both make it fail.
 [
   { "id": "nesting-too-deep",           "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "input nesting too deep",                                        "probe": "a fixed point whose result nests 105 levels" },
   { "id": "non-finite-number",          "module": "ref/js/gvp.mjs",       "layer": "canonicalizer", "message": "non-finite number not allowed in GVP JSON",                     "probe": "Infinity or NaN anywhere in the fixed point" },
+  { "id": "rule-unsupported",           "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "unsupported fixed-point rule set: ",                            "probe": "gvpHash(fp, { rule: \"GVP-FixedPoint/3\" })" },
+  { "id": "fp2-not-object",             "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: fixed point must be a JSON object",           "probe": "an array as the fixed point under GVP-FixedPoint/2" },
+  { "id": "fp2-missing-member",         "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: fixed point missing required member(s): ",    "probe": "a fixed point without dataVintage under GVP-FixedPoint/2" },
+  { "id": "fp2-extra-member",           "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: fixed point has non-spec member(s): ",        "probe": "the five members plus one more under GVP-FixedPoint/2" },
+  { "id": "fp2-vintage-grammar",        "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: dataVintage must be YYYY, YYYY-MM or YYYY-MM-DD", "probe": "dataVintage \"2026.0\" under GVP-FixedPoint/2" },
+  { "id": "fp2-vintage-not-a-date",     "module": "ref/js/gvp.mjs",       "layer": "rule-set",      "message": "GVP-FixedPoint/2: dataVintage must be a real calendar date",    "probe": "dataVintage \"2026-02-30\" under GVP-FixedPoint/2" },
   { "id": "fp-not-object",              "module": "middleware/index.mjs", "layer": "fixed-point",   "message": "fixed point must be a JSON object",                             "probe": "an array or null as the fixed point" },
   { "id": "fp-missing-member",          "module": "middleware/index.mjs", "layer": "fixed-point",   "message": "fixed point missing required member(s): ",                      "probe": "a fixed point without dataVintage" },
   { "id": "fp-extra-member",            "module": "middleware/index.mjs", "layer": "fixed-point",   "message": "fixed point has non-spec member(s): ",                          "probe": "the five members plus one more" },
@@ -37,6 +43,8 @@ removed, both make it fail.
 ]
 ```
 
-Layers: `canonicalizer` and `fixed-point` refuse the bytes that would be hashed; `carriage`, `recovery`
+Layers: `canonicalizer` and `fixed-point` refuse the bytes that would be hashed; `rule-set` refuses an
+unknown rule set, or a fixed point that breaks the rule set it is hashed under (`gvpHash(fp, { rule })`,
+spec §2.1.1 and §2.1.3); `carriage`, `recovery`
 and `attach` refuse a wire shape before any hash is issued or recovered; `configuration` refuses a
-misuse of the API at setup. All fifteen reach the digest 0 times.
+misuse of the API at setup. All twenty-one reach the digest 0 times.

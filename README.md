@@ -36,6 +36,15 @@ const responseHash = gvpHash({
 // more input/result fields; the hash is a fixed point over exactly what you pass.)
 ```
 
+**New issuers: hash under `GVP-FixedPoint/2`.** Called as above, `gvpHash` applies `/1` (the frozen
+default) and hashes any `dataVintage` string, including ones that cannot be compared, such as
+`"July 2026"`. Pass the rule set and the reference refuses a non-conformant fixed point before
+hashing: `gvpHash(fp, { rule: 'GVP-FixedPoint/2' })` throws unless `fp` has exactly the five members
+and `dataVintage` is a real `YYYY`, `YYYY-MM` or `YYYY-MM-DD` date. The hash itself is the same; only
+the check is added. Declare `fixedPointVersion: "GVP-FixedPoint/2"` beside it. `assertFixedPoint2(fp)` and
+`isConformantVintage(v)` are exported for verifiers; the Python reference has
+`gvp_hash(fp, rule="GVP-FixedPoint/2")`.
+
 That is the whole of L1. If you already emit a signed receipt (x402, ACTA, or your own), adding
 `responseHash` to it upgrades "you paid for this URL" into "and here is proof of what came back."
 

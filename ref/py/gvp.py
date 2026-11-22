@@ -10,11 +10,21 @@ Canonicalization (normative):
   - numbers: ECMAScript Number->String (integers carry no decimal point; no '+'; no trailing zeros)
   - booleans/null: true|false|null
 """
+import calendar
 import json
 import hashlib
+import re
 from decimal import Decimal
 
 MAX_DEPTH = 100
+
+# The fixed-point rule sets this implementation hashes under (spec §2.1.1). /1 is frozen; /2 is /1
+# with dataVintage pinned to ISO 8601 reduced precision (§2.1.3).
+FIXED_POINT_RULES = ("GVP-FixedPoint/1", "GVP-FixedPoint/2")
+_FIXED_POINT_MEMBERS = ("endpoint", "inputs", "result", "method", "dataVintage")
+VINTAGE_GRAMMAR = r"^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$"
+# fullmatch, not match: Python's $ also matches before a trailing newline ("2026" + newline).
+_VINTAGE_RE = re.compile(r"[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?")
 
 
 def _num(v):
@@ -76,7 +86,54 @@ def canonicalize(value, depth=0):
     raise TypeError("unsupported type in GVP JSON: %r" % type(value))
 
 
-def gvp_hash(fixed_point):
+def is_conformant_vintage(v):
+    """GVP-FixedPoint/2 dataVintage: matches VINTAGE_GRAMMAR AND is a real calendar date at the stated
+    precision (spec §2.1.3). "2026-13" and "2026-02-30" match the grammar and are still refused."""
+    if not isinstance(v, str) or not _VINTAGE_RE.fullmatch(v):
+        return False
+    parts = [int(p) for p in v.split("-")]
+    y = parts[0]
+    if y < 1 or y > 9999:
+        return False
+    if len(parts) > 1 and not 1 <= parts[1] <= 12:
+        return False
+    if len(parts) > 2 and not 1 <= parts[2] <= calendar.monthrange(y, parts[1])[1]:
+        return False
+    return True
+
+
+def assert_fixed_point_2(fp):
+    """Refuse a fixed point that is not valid under GVP-FixedPoint/2: exactly the five §2.1 members, and
+    a dataVintage that is a real ISO 8601 calendar date at reduced precision (§2.1.3). Returns fp."""
+    if not isinstance(fp, dict):
+        raise ValueError("GVP-FixedPoint/2: fixed point must be a JSON object")
+    missing = [k for k in _FIXED_POINT_MEMBERS if k not in fp]
+    if missing:
+        raise ValueError("GVP-FixedPoint/2: fixed point missing required member(s): %s "
+                         "(spec §2.1: all five are required)" % ", ".join(missing))
+    extra = [k for k in fp if k not in _FIXED_POINT_MEMBERS]
+    if extra:
+        raise ValueError("GVP-FixedPoint/2: fixed point has non-spec member(s): %s "
+                         "(spec §2.1: the member set is closed)" % ", ".join(map(str, extra)))
+    v = fp["dataVintage"]
+    if not isinstance(v, str) or not _VINTAGE_RE.fullmatch(v):
+        got = _str(v) if isinstance(v, str) else type(v).__name__
+        raise ValueError("GVP-FixedPoint/2: dataVintage must be YYYY, YYYY-MM or YYYY-MM-DD "
+                         "(spec §2.1.3), got %s" % got)
+    if not is_conformant_vintage(v):
+        raise ValueError("GVP-FixedPoint/2: dataVintage must be a real calendar date at its precision "
+                         "(spec §2.1.3), got %s" % _str(v))
+    return fp
+
+
+def gvp_hash(fixed_point, rule="GVP-FixedPoint/1"):
+    """rule (spec §2.1.1): "GVP-FixedPoint/1" (default; hashes any JSON value, unchanged) or
+    "GVP-FixedPoint/2" (assert_fixed_point_2 refuses first). Any other rule is refused, never hashed."""
+    if rule not in FIXED_POINT_RULES:
+        raise ValueError("unsupported fixed-point rule set: %s (supported: %s)"
+                         % (_str(str(rule)), ", ".join(FIXED_POINT_RULES)))
+    if rule == "GVP-FixedPoint/2":
+        assert_fixed_point_2(fixed_point)
     canon = canonicalize(fixed_point)
     return "sha256:" + hashlib.sha256(canon.encode("utf-8")).hexdigest()
 

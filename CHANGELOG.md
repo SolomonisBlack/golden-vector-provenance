@@ -1,6 +1,27 @@
 # Changelog
 
 ## Unreleased
+### Added
+- **`gvpHash(fp, { rule })` enforces the rule set it hashes under.** `rule` is `"GVP-FixedPoint/1"`
+  (the default; output and behaviour unchanged byte for byte) or `"GVP-FixedPoint/2"`, which first runs
+  the new `assertFixedPoint2(fp)`: exactly the five §2.1 members, and a `dataVintage` that matches
+  `^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$` and is a real calendar date at that precision (§2.1.3). Any other
+  `rule` throws `unsupported fixed-point rule set` (§2.1.1). Before this, the public API hashed
+  `"2026.0"` without complaint and the only vintage check lived in `tools/gen-vectors-v2.mjs`.
+- `isConformantVintage(v)`, `assertFixedPoint2(fp)`, `VINTAGE_RE` and `FIXED_POINT_RULES` are exported
+  from `ref/js/gvp.mjs` and the package root. `tools/gen-vectors-v2.mjs` now imports the one copy
+  (regenerated `vectors/expected-v2.json` is byte-identical).
+- Python reference: `gvp_hash(fp, rule=...)`, `assert_fixed_point_2`, `is_conformant_vintage`, with the
+  same refusals (raised as `ValueError`).
+- Tests: `tools/check-fixedpoint-2.mjs` now checks the rule option: every valid `/2` vector hashes
+  identically under `/2`, every reject-set vintage and calendar-invalid date (`2026-02-30`, `2026-13`)
+  throws under `/2` with zero digests and still hashes under `/1`, and the `/1` vectors are unchanged. It
+  also runs the new `tools/check-fixedpoint-2.py` against the Python reference, and prints SKIP if no
+  Python interpreter is found. The six new refusals are listed in `docs/REFUSALS.md` (now 21).
+- Note: `empty-containers-and-key-order` in `vectors/expected-v2.json` carries `zzz`/`aaa` to test key
+  ordering. `vectors/canonicalization.json` marks it as canonicalizer-only, so `/2` refuses it (extra
+  members). The gate pins that refusal by name.
+
 ### Docs
 - **Regulatory documents corrected (2026-11-18), no version bump, no code or spec change.**
   `docs/REGULATORY-BRIDGE.md` and `docs/COMPLIANCE-MEMO-ART50-ART12.md` said the high-risk logging
