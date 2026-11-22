@@ -28,9 +28,9 @@ const responseHash = gvpHash({
   inputs:      { netProfit: 80000, filingStatus: 'single' },
   result:      { selfEmploymentTax: 11303.64 },
   method:      'Schedule SE: net earnings = profit x 0.9235; SS 12.4% to wage base; Medicare 2.9%',
-  dataVintage: '2026.0',
+  dataVintage: '2026',   // GVP-FixedPoint/2 grammar: YYYY, YYYY-MM or YYYY-MM-DD (spec §2.1.3)
 });
-// -> "sha256:7236fd58598c29a6d8ebf7721a83201c363f5d88755b3c39242b3a4355982352"
+// -> "sha256:eb45eaf213ef1c823fb15493f54cd167ee2b1df9b45ddf3a057a14b9d0c63f37"
 // attach this to your response. That's L1. (The full self-employment-tax
 // conformance vector in vectors/expected.json hashes differently — it carries
 // more input/result fields; the hash is a fixed point over exactly what you pass.)
