@@ -50,6 +50,12 @@ const REFUSALS = [
   { id: '/2 non-object',           where: 'rule-set',     probe: () => gvpHash([1], { rule: 'GVP-FixedPoint/2' }) },
   { id: '/2 missing member',       where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm' }, { rule: 'GVP-FixedPoint/2' }) },
   { id: '/2 extra member',         where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026-07', extra: 1 }, { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 inherited member',     where: 'rule-set',     probe: () => gvpHash(Object.assign(Object.create({ dataVintage: '2026' }), { endpoint: '/x', inputs: {}, result: {}, method: 'm' }), { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 undefined member',     where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: undefined, result: {}, method: 'm', dataVintage: '2026-07' }, { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 endpoint not a string',where: 'rule-set',     probe: () => gvpHash({ endpoint: 42, inputs: {}, result: {}, method: 'm', dataVintage: '2026-07' }, { rule: 'GVP-FixedPoint/2' }) },
+  { id: '/2 method not a string',  where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: {}, dataVintage: '2026-07' }, { rule: 'GVP-FixedPoint/2' }) },
+  { id: 'unknown options key',     where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026.0' }, { Rule: 'GVP-FixedPoint/2' }) },
+  { id: 'positional /2 string',    where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026.0' }, 'GVP-FixedPoint/2') },
   { id: '/2 vintage grammar',      where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026.0' }, { rule: 'GVP-FixedPoint/2' }) },
   { id: '/2 vintage not a date',   where: 'rule-set',     probe: () => gvpHash({ endpoint: '/x', inputs: {}, result: {}, method: 'm', dataVintage: '2026-02-30' }, { rule: 'GVP-FixedPoint/2' }) },
 ];

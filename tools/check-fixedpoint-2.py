@@ -56,13 +56,16 @@ for r in v2["rejectVintages"]:
     msg = refusal(lambda: gvp_hash(fp, rule=R2))
     ok(msg is not None and msg.startswith("GVP-FixedPoint/2: dataVintage"), "/2 refuses %s" % json.dumps(r["value"]), msg or "hashed")
     ok(gvp_hash(fp) == gvp_hash(fp, rule=R1), "/1 still hashes %s" % json.dumps(r["value"]))
-for bad in ["2026-02-30", "2026-13", "2025-02-29", "2026-00", "0000", "0001-02-29"]:
+for bad in ["2026-02-30", "2026-13", "2025-02-29", "2026-00", "0000", "0001-02-29", "1900-02-29"]:
     msg = refusal(lambda: gvp_hash(dict(fp0, dataVintage=bad), rule=R2))
     ok(msg is not None and "real calendar date" in msg, "/2 refuses %s as not a real calendar date" % json.dumps(bad), msg or "hashed")
 for bad in ["2026\n", "2026-7", "".join(map(chr, (0x662, 0x660, 0x662, 0x666)))]:
     ok(refusal(lambda: gvp_hash(dict(fp0, dataVintage=bad), rule=R2)) is not None, "/2 refuses %s (grammar)" % json.dumps(bad))
 for good in ["2026", "2026-07", "2026-07-01", "2000-02-29", "0004-02-29"]:
     ok(is_conformant_vintage(good), "accept %s" % json.dumps(good))
+# leap century: 2000 is a leap year (divisible by 400), 1900 is not (divisible by 100); refused above
+ok(gvp_hash(dict(fp0, dataVintage="2000-02-29"), rule=R2) == gvp_hash(dict(fp0, dataVintage="2000-02-29")),
+   "/2 accepts \"2000-02-29\" (leap century)")
 
 four = {k: fp0[k] for k in fp0 if k != "dataVintage"}
 for label, fp, want in [
@@ -74,6 +77,16 @@ for label, fp, want in [
 ]:
     msg = refusal(lambda: gvp_hash(fp, rule=R2))
     ok(msg is not None and want in msg, "/2 refuses %s" % label, msg or "hashed")
+# /2 refuses a non-string endpoint or method (spec §2.1 types both as <string>); same messages as JS.
+for k, val in [("endpoint", 42), ("endpoint", None), ("endpoint", ["/x"]), ("method", {}), ("method", 7), ("method", False)]:
+    msg = refusal(lambda: gvp_hash(dict(fp0, **{k: val}), rule=R2))
+    ok(msg is not None and msg.startswith("GVP-FixedPoint/2: %s must be a string" % k),
+       "/2 refuses %s = %s" % (k, json.dumps(val)), msg or "hashed")
+# a positional rule string is the rule
+vg_bad = dict(fp0, dataVintage="2026.0")
+msg = refusal(lambda: gvp_hash(vg_bad, "GVP-FixedPoint/2"))
+ok(msg is not None and msg.startswith("GVP-FixedPoint/2: dataVintage"), "positional rule string \"GVP-FixedPoint/2\" is honoured", msg or "hashed")
+ok(gvp_hash(fp0, "GVP-FixedPoint/2") == gvp_hash(fp0, rule=R2), "positional \"GVP-FixedPoint/2\" hashes like rule=")
 for rule in ["GVP-FixedPoint/3", "gvp-fixedpoint/2", "", None]:
     msg = refusal(lambda: gvp_hash(fp0, rule=rule))
     ok(msg is not None and msg.startswith("unsupported fixed-point rule set"), "unknown rule %s refused" % json.dumps(rule), msg or "hashed")

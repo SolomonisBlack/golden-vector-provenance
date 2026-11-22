@@ -103,8 +103,9 @@ def is_conformant_vintage(v):
 
 
 def assert_fixed_point_2(fp):
-    """Refuse a fixed point that is not valid under GVP-FixedPoint/2: exactly the five §2.1 members, and
-    a dataVintage that is a real ISO 8601 calendar date at reduced precision (§2.1.3). Returns fp."""
+    """Refuse a fixed point that is not valid under GVP-FixedPoint/2: exactly the five §2.1 members,
+    string endpoint and method, and a dataVintage that is a real ISO 8601 calendar date at reduced
+    precision (§2.1.3). Returns fp."""
     if not isinstance(fp, dict):
         raise ValueError("GVP-FixedPoint/2: fixed point must be a JSON object")
     missing = [k for k in _FIXED_POINT_MEMBERS if k not in fp]
@@ -115,6 +116,10 @@ def assert_fixed_point_2(fp):
     if extra:
         raise ValueError("GVP-FixedPoint/2: fixed point has non-spec member(s): %s "
                          "(spec §2.1: the member set is closed)" % ", ".join(map(str, extra)))
+    if not isinstance(fp["endpoint"], str):
+        raise ValueError("GVP-FixedPoint/2: endpoint must be a string (spec §2.1)")
+    if not isinstance(fp["method"], str):
+        raise ValueError("GVP-FixedPoint/2: method must be a string (spec §2.1)")
     v = fp["dataVintage"]
     if not isinstance(v, str) or not _VINTAGE_RE.fullmatch(v):
         got = _str(v) if isinstance(v, str) else type(v).__name__

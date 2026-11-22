@@ -43,22 +43,41 @@ export function isConformantVintage(v) {
   if (y < 1 || y > 9999) return false;
   if (m !== undefined && (m < 1 || m > 12)) return false;
   if (d !== undefined) {
+    // Date.UTC maps years 0-99 to 1900-1999. Not a bug here: y >= 1, and y and 1900 + y have the same
+    // leap pattern for y in 1-99 (no century year in either range), pinned by the JS/Python
+    // differential test (0004-02-29, 0001-02-29). Do not "fix" it with setUTCFullYear.
     const dim = new Date(Date.UTC(y, m, 0)).getUTCDate(); // day 0 of next month = last day of m
     if (d < 1 || d > dim) return false;
   }
   return true;
 }
 
-// Refuse a fixed point that is not valid under GVP-FixedPoint/2: exactly the five §2.1 members, and a
-// dataVintage that is a real ISO 8601 calendar date at reduced precision (§2.1.3). Returns fp.
+// The §2.1 member-set comparison, shared by assertFixedPoint2 and the middleware's assertFixedPoint.
+// Own enumerable keys only (Object.keys): that is the set canonicalize hashes, so an inherited or
+// non-enumerable dataVintage is reported missing instead of passing the check and not being hashed.
+export function fixedPointMembers(fp) {
+  const keys = Object.keys(fp);
+  return {
+    missing: FIXED_POINT_MEMBERS.filter(k => !keys.includes(k)),
+    extra: keys.filter(k => !FIXED_POINT_MEMBERS.includes(k)),
+  };
+}
+
+// Refuse a fixed point that is not valid under GVP-FixedPoint/2: exactly the five §2.1 members, none
+// undefined, string endpoint and method, and a dataVintage that is a real ISO 8601 calendar date at
+// reduced precision (§2.1.3). Returns fp.
 export function assertFixedPoint2(fp) {
   if (fp === null || typeof fp !== 'object' || Array.isArray(fp)) {
     throw new TypeError('GVP-FixedPoint/2: fixed point must be a JSON object');
   }
-  const missing = FIXED_POINT_MEMBERS.filter(k => !(k in fp));
+  const { missing, extra } = fixedPointMembers(fp);
   if (missing.length) throw new TypeError(`GVP-FixedPoint/2: fixed point missing required member(s): ${missing.join(', ')} (spec §2.1: all five are required)`);
-  const extra = Object.keys(fp).filter(k => !FIXED_POINT_MEMBERS.includes(k));
   if (extra.length) throw new TypeError(`GVP-FixedPoint/2: fixed point has non-spec member(s): ${extra.join(', ')} (spec §2.1: the member set is closed)`);
+  // undefined is not JSON: canonicalize would emit the bytes "inputs":undefined and hash them.
+  const undef = FIXED_POINT_MEMBERS.filter(k => fp[k] === undefined);
+  if (undef.length) throw new TypeError(`GVP-FixedPoint/2: fixed point member(s) with an undefined value: ${undef.join(', ')} (not JSON)`);
+  if (typeof fp.endpoint !== 'string') throw new TypeError('GVP-FixedPoint/2: endpoint must be a string (spec §2.1)');
+  if (typeof fp.method !== 'string') throw new TypeError('GVP-FixedPoint/2: method must be a string (spec §2.1)');
   const v = fp.dataVintage;
   if (typeof v !== 'string' || !VINTAGE_RE.test(v)) {
     throw new TypeError(`GVP-FixedPoint/2: dataVintage must be YYYY, YYYY-MM or YYYY-MM-DD (spec §2.1.3), got ${typeof v === 'string' ? JSON.stringify(v) : typeof v}`);
@@ -73,7 +92,19 @@ export function assertFixedPoint2(fp) {
 // {endpoint, inputs, result, method, dataVintage}. Prefixed "sha256:".
 // rule (spec §2.1.1): 'GVP-FixedPoint/1' (default; hashes any JSON value, unchanged) or
 // 'GVP-FixedPoint/2' (assertFixedPoint2 refuses first). Any other rule is refused, never hashed.
-export function gvpHash(fixedPoint, { rule = 'GVP-FixedPoint/1' } = {}) {
+// The second argument is { rule } or the rule string itself (as Python's gvp_hash(fp, rule)). An object
+// with any other key is refused rather than ignored. null/undefined, and the number or boolean that
+// arr.map(gvpHash) passes as an index, mean the default.
+export function gvpHash(fixedPoint, opts) {
+  let rule = 'GVP-FixedPoint/1';
+  if (typeof opts === 'string') rule = opts;
+  else if (opts !== null && typeof opts === 'object') {
+    const unknown = Object.keys(opts).filter(k => k !== 'rule');
+    if (unknown.length) {
+      throw new TypeError(`unsupported fixed-point rule set: unknown option(s) ${unknown.map(k => JSON.stringify(k)).join(', ')} (the only option is rule)`);
+    }
+    if (opts.rule !== undefined) rule = opts.rule;
+  }
   if (!FIXED_POINT_RULES.includes(rule)) {
     throw new TypeError(`unsupported fixed-point rule set: ${JSON.stringify(String(rule))} (supported: ${FIXED_POINT_RULES.join(', ')})`);
   }

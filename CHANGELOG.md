@@ -17,7 +17,23 @@
   identically under `/2`, every reject-set vintage and calendar-invalid date (`2026-02-30`, `2026-13`)
   throws under `/2` with zero digests and still hashes under `/1`, and the `/1` vectors are unchanged. It
   also runs the new `tools/check-fixedpoint-2.py` against the Python reference, and prints SKIP if no
-  Python interpreter is found. The six new refusals are listed in `docs/REFUSALS.md` (now 21).
+  Python interpreter is found. The new refusals are listed in `docs/REFUSALS.md` (now 24).
+- Review fixes to the above, before release:
+  - The member check (`/2` and the middleware's `assertFixedPoint`, now one shared
+    `fixedPointMembers` helper in `ref/js/gvp.mjs`) uses own enumerable keys, the set `canonicalize`
+    hashes. An inherited or non-enumerable `dataVintage` used to pass `"dataVintage" in fp` and then
+    hash only four members; it is now refused as missing.
+  - The second argument may be the rule string itself: `gvpHash(fp, "GVP-FixedPoint/2")` was silently
+    hashed under `/1`, and now matches Python's `gvp_hash(fp, "GVP-FixedPoint/2")`. An options object
+    with any key other than `rule` (for example `{ Rule }` or `{ fixedPointVersion }`) throws
+    `unsupported fixed-point rule set`. `null` is tolerated (it threw a TypeError before), and
+    `null`, `undefined` and the index `arr.map(gvpHash)` passes all mean the default `/1`.
+  - `/2` refuses a member whose value is `undefined` (JS), so non-JSON bytes like `"inputs":undefined`
+    are never hashed, and a non-string `endpoint` or `method` (spec §2.1), in JS and Python with the
+    same messages.
+  - Tests: the leap-century pair (`2000-02-29` accepted, `1900-02-29` refused) in both languages, and
+    the Python half of `tools/check-fixedpoint-2.mjs` now FAILs instead of SKIPs when `CI` is set and
+    no interpreter is found.
 - Note: `empty-containers-and-key-order` in `vectors/expected-v2.json` carries `zzz`/`aaa` to test key
   ordering. `vectors/canonicalization.json` marks it as canonicalizer-only, so `/2` refuses it (extra
   members). The gate pins that refusal by name.

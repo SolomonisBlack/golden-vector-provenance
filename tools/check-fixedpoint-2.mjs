@@ -7,9 +7,12 @@
 //   4. /1 is frozen: vectors/expected.json still re-derives unchanged under the same canonicalizer
 //   5. the public API enforces the rule: gvpHash(fp, { rule: 'GVP-FixedPoint/2' }) hashes every valid /2
 //      vector identically and refuses every reject-set vintage, bad member set and unknown rule, while
-//      the default (/1) still hashes all of them unchanged
+//      the default (/1) still hashes all of them unchanged. Also pinned: the member set is own
+//      enumerable keys (what canonicalize hashes), a positional rule string is honoured, unknown option
+//      keys are refused, undefined members and non-string endpoint/method are refused under /2
 //   6. the Python reference (ref/py/gvp.py) passes the same cases via tools/check-fixedpoint-2.py
-//      (skipped, and printed as SKIP, only when no Python interpreter is found)
+//      (skipped, and printed as SKIP, only when no Python interpreter is found; FAIL instead when the
+//      CI environment variable is set)
 //
 // Exit 0 only if all hold. Run: node tools/check-fixedpoint-2.mjs
 import { readFileSync } from 'node:fs';
@@ -17,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { canonicalize, isConformantVintage, gvpHash, hooks, VINTAGE_RE } from '../ref/js/gvp.mjs';
+import { assertFixedPoint } from '../middleware/index.mjs';
 
 const read = f => JSON.parse(readFileSync(new URL(f, import.meta.url), 'utf8'));
 const hash = fp => 'sha256:' + createHash('sha256').update(canonicalize(fp), 'utf8').digest('hex');
@@ -91,7 +95,7 @@ for (const r of v2.rejectVintages) {
      `/2 refuses ${JSON.stringify(r.value)}, digest x0`, msg ?? 'hashed');
   ok(gvpHash(fp) === hash(fp) && gvpHash(fp, R1) === hash(fp), `/1 still hashes ${JSON.stringify(r.value)}`);
 }
-for (const bad of ['2026-02-30', '2026-13', '2025-02-29', '2026-00', '0000', '0001-02-29']) {
+for (const bad of ['2026-02-30', '2026-13', '2025-02-29', '2026-00', '0000', '0001-02-29', '1900-02-29']) {
   const msg = refusal(() => gvpHash({ ...fp0, dataVintage: bad }, R2));
   ok(msg !== null && msg.includes('real calendar date'), `/2 refuses ${JSON.stringify(bad)} as not a real calendar date`, msg ?? 'hashed');
 }
@@ -99,6 +103,9 @@ for (const bad of ['2026\n', '2026-7', String.fromCharCode(0x662, 0x660, 0x662, 
   ok(refusal(() => gvpHash({ ...fp0, dataVintage: bad }, R2)) !== null, `/2 refuses ${JSON.stringify(bad)} (grammar)`);
 }
 for (const good of ['0004-02-29']) ok(isConformantVintage(good) === true, `accept ${JSON.stringify(good)}`);
+// leap century: 2000 is a leap year (divisible by 400), 1900 is not (divisible by 100); refused above
+{ const fp = { ...fp0, dataVintage: '2000-02-29' };
+  ok(gvpHash(fp, R2) === hash(fp), '/2 accepts "2000-02-29" (leap century)'); }
 const { dataVintage: _dv, ...four } = fp0;
 for (const [label, fp, want] of [
   ['missing dataVintage', four, 'missing required member(s): dataVintage'],
@@ -114,6 +121,58 @@ for (const rule of ['GVP-FixedPoint/3', 'gvp-fixedpoint/2', '', null]) {
   const msg = refusal(() => gvpHash(fp0, { rule }));
   ok(msg !== null && msg.startsWith('unsupported fixed-point rule set') && digests === 0,
      `unknown rule ${JSON.stringify(rule)} refused, digest x0`, msg ?? 'hashed');
+}
+// The member set is own enumerable keys, the set canonicalize hashes. An inherited or non-enumerable
+// dataVintage is not hashed, so it must not satisfy "all five members present" (review of 1bf71fb).
+const four0 = { endpoint: '/x', inputs: {}, result: {}, method: 'm' };
+for (const [label, fp] of [
+  ['inherited dataVintage', Object.assign(Object.create({ dataVintage: '2026' }), four0)],
+  ['non-enumerable dataVintage', Object.defineProperty({ ...four0 }, 'dataVintage', { value: '2026', enumerable: false })],
+]) {
+  const msg = refusal(() => gvpHash(fp, R2));
+  ok(msg !== null && msg.includes('missing required member(s): dataVintage') && digests === 0,
+     `/2 refuses ${label} (not an own enumerable key), digest x0`, msg ?? 'hashed');
+  const mw = refusal(() => assertFixedPoint(fp));
+  ok(mw !== null && mw.startsWith('fixed point missing required member(s): dataVintage'),
+     `middleware assertFixedPoint refuses ${label}`, mw ?? 'accepted');
+}
+// The second argument: a string is the rule; an object may carry only `rule`; null/undefined and the
+// index arr.map(gvpHash) passes (numbers, booleans) mean the default /1.
+const vgBad = { ...fp0, dataVintage: '2026.0' };
+{
+  const msg = refusal(() => gvpHash(vgBad, 'GVP-FixedPoint/2'));
+  ok(msg !== null && msg.startsWith('GVP-FixedPoint/2: dataVintage') && digests === 0,
+     'positional rule string "GVP-FixedPoint/2" is honoured (refuses "2026.0"), digest x0', msg ?? 'hashed under /1');
+}
+ok(gvpHash(fp0, 'GVP-FixedPoint/2') === gvpHash(fp0, R2), 'positional "GVP-FixedPoint/2" hashes like { rule }');
+ok(gvpHash(vgBad, 'GVP-FixedPoint/1') === hash(vgBad), 'positional "GVP-FixedPoint/1" hashes under /1');
+for (const rule of ['GVP-FixedPoint/3', '']) {
+  const msg = refusal(() => gvpHash(fp0, rule));
+  ok(msg !== null && msg.startsWith('unsupported fixed-point rule set') && digests === 0,
+     `positional unknown rule ${JSON.stringify(rule)} refused, digest x0`, msg ?? 'hashed');
+}
+for (const opts of [{ fixedPointVersion: 'GVP-FixedPoint/2' }, { Rule: 'GVP-FixedPoint/2' }, { rule: 'GVP-FixedPoint/2', extra: 1 }]) {
+  const msg = refusal(() => gvpHash(vgBad, opts));
+  ok(msg !== null && msg.startsWith('unsupported fixed-point rule set') && digests === 0,
+     `options ${JSON.stringify(opts)} refused (unknown key), digest x0`, msg ?? 'hashed');
+}
+for (const second of [null, undefined, 0, 1, true, false]) {
+  const msg = refusal(() => gvpHash(vgBad, second));
+  ok(msg === null && gvpHash(vgBad, second) === hash(vgBad), `second argument ${String(second)} means the default /1`, msg ?? '');
+}
+ok(JSON.stringify([fp0, vgBad].map(gvpHash)) === JSON.stringify([hash(fp0), hash(vgBad)]),
+   'arr.map(gvpHash) (index as second argument) hashes under /1');
+// /2 refuses a member whose value is undefined: canonicalize would emit non-JSON bytes ("inputs":undefined).
+for (const k of ['endpoint', 'inputs', 'result', 'method', 'dataVintage']) {
+  const msg = refusal(() => gvpHash({ ...fp0, [k]: undefined }, R2));
+  ok(msg !== null && msg.startsWith(`GVP-FixedPoint/2: fixed point member(s) with an undefined value: ${k}`) && digests === 0,
+     `/2 refuses ${k}: undefined, digest x0`, msg ?? 'hashed');
+}
+// /2 refuses a non-string endpoint or method (spec §2.1 types both as <string>).
+for (const [k, val] of [['endpoint', 42], ['endpoint', null], ['endpoint', ['/x']], ['method', {}], ['method', 7], ['method', false]]) {
+  const msg = refusal(() => gvpHash({ ...fp0, [k]: val }, R2));
+  ok(msg !== null && msg.startsWith(`GVP-FixedPoint/2: ${k} must be a string`) && digests === 0,
+     `/2 refuses ${k} = ${JSON.stringify(val)}, digest x0`, msg ?? 'hashed');
 }
 hooks.beforeDigest = null;
 ok(gvpHash(fp0, { rule: undefined }) === hash(fp0) && gvpHash(fp0, {}) === hash(fp0), 'omitted rule defaults to /1');
@@ -145,7 +204,8 @@ for (const [cmd, ...pre] of candidates) {
   ok(/^PASS: 0 failure\(s\)\r?$/m.test(out), `python (${cmd}) check: ${passes} cases ok`);
   break;
 }
-if (!ran) console.log('SKIP  python reference: no interpreter found (set GVP_PYTHON to run it)');
+if (!ran && process.env.CI) ok(false, 'python reference', 'no interpreter found and CI is set (set GVP_PYTHON to run it)');
+else if (!ran) console.log('SKIP  python reference: no interpreter found (set GVP_PYTHON to run it)');
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}: ${fail} failure(s)`);
 process.exit(fail === 0 ? 0 : 1);
