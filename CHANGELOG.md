@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.1, 2026-11-25
+**Version note:** a patch. Only `gvp-audit` changed; `canonicalize`, `gvpHash`, the spec and the vectors
+are byte-identical to 0.14.0.
 
 ### Fixed (gvp-audit)
 - **A lone surrogate in a string or member name is an I-JSON finding** (`kind: "i-json"`,
