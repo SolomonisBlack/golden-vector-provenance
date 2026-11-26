@@ -104,6 +104,30 @@ function epochLooksLikeNow(num) {
   return null;
 }
 
+// Lone surrogates in strings and member names: JSON text can escape one ("\ud800"), JSON.parse accepts it,
+// but RFC 8785 §3.1 requires I-JSON (RFC 7493 §2.1) and the reference canonicalizer refuses it. Iterative,
+// stops after `limit` hits. A member name is reported at its container's path (the name itself is the bad
+// string); its path segments are printed with lone surrogates escaped, so this finding's path never carries
+// one. Stops descending past MAX_DEPTH, so a cyclic in-memory value (exported API) cannot hang it.
+const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const seg = (k) => String(k).replace(LONE, c => '\\u' + c.charCodeAt(0).toString(16));
+export function findLoneSurrogates(value, limit = 10) {
+  const hits = [];
+  const stack = [[value, '', 0]];
+  while (stack.length && hits.length < limit) {
+    const [v, path, d] = stack.pop();
+    if (typeof v === 'string') { if (!v.isWellFormed()) hits.push({ path, where: 'string' }); continue; }
+    if (d > MAX_DEPTH) continue;
+    if (Array.isArray(v)) { for (let i = v.length - 1; i >= 0; i--) stack.push([v[i], `${path}/${i}`, d + 1]); continue; }
+    if (v && typeof v === 'object') {
+      const keys = Object.keys(v);
+      for (const k of keys) if (!k.isWellFormed() && hits.length < limit) hits.push({ path, where: 'member name' });
+      for (let i = keys.length - 1; i >= 0; i--) stack.push([v[keys[i]], `${path}/${seg(keys[i])}`, d + 1]);
+    }
+  }
+  return hits;
+}
+
 // Walk a value; for each member emit signals. `prefix` is the JSON-pointer-ish path.
 export function findHiddenInputSignals(value, prefix = '') {
   const signals = [];
@@ -233,8 +257,13 @@ export function rederive(body, { endpoint, inputs } = {}) {
   const b = prov.block;
   if (typeof b.method !== 'string' || typeof b.dataVintage !== 'string') return { outcome: 'unverifiable', why: 'block lacks method/dataVintage', carriage: prov.carriage };
   const ep = endpoint ?? body.endpoint;
+  if (typeof ep === 'string' && !ep.isWellFormed()) return { outcome: 'unverifiable', why: 'endpoint is not I-JSON (lone surrogate); fix <route>.meta.json or the endpoint member', carriage: prov.carriage };
   if (typeof ep !== 'string') return { outcome: 'unverifiable', why: 'endpoint unknown (pass --meta or an endpoint member)', carriage: prov.carriage };
   if (inputs === undefined) return { outcome: 'unverifiable', why: 'inputs unknown (a verifier recomputes over the inputs it sent; supply them in <route>.meta.json)', carriage: prov.carriage };
+  // The inputs are the verifier's own declaration, not the seller's: a lone surrogate there means no fixed point
+  // exists for what was declared, which says nothing about the seller (spec §6.3: unverifiable is about the verifier).
+  const badIn = findLoneSurrogates(inputs, 1)[0];
+  if (badIn) return { outcome: 'unverifiable', why: `declared inputs are not I-JSON (lone surrogate in a ${badIn.where} at ${badIn.path || '/'}); fix <route>.meta.json`, carriage: prov.carriage };
   const rec = recoverResult(body, prov);
   if (!rec.ok) return { outcome: 'unverifiable', why: rec.why, carriage: prov.carriage };
   let got;
@@ -270,6 +299,7 @@ export function analyzeBody(raw, meta = {}) {
 
   for (const u of findUnsafeIntegers(raw)) findings.push({ severity: 'high', kind: 'i-json', path: null, note: `integer literal ${u.literal} exceeds 2^53-1 as a JSON number; it MUST be a string (RFC 7493). JSON.parse already rounded it.` });
   for (const d of findDuplicateKeys(raw)) findings.push({ severity: 'high', kind: 'duplicate-key', path: null, note: `duplicate member name "${d.key}" (depth ${d.depth}); RFC 8785 requires unique names; the fixed point would be unverifiable` });
+  for (const s of findLoneSurrogates(body)) findings.push({ severity: 'high', kind: 'i-json', rule: 'lone-surrogate', path: s.path, note: `lone surrogate in a ${s.where}; I-JSON forbids it (RFC 7493 §2.1) and canonicalization refuses it, so no fixed point that includes this member can be re-derived` });
   if (shape.depth > MAX_DEPTH) {
     // Too deep to walk safely or to canonicalize: report the format violation and stop here.
     findings.push({ severity: 'high', kind: 'depth', note: `nesting depth > ${MAX_DEPTH}; reference implementations reject it; heuristics skipped` });

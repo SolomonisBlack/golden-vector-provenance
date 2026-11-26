@@ -5,7 +5,7 @@
 //   gvp-audit fetch <url> [<url>...] [--times 2] [--json out.json] [--md out.md] [--strict]
 //   gvp-audit version
 // Offline in `bodies` mode. `fetch` only GETs free surfaces and never pays a 402.
-// Exit code: 0; with --strict, 1 if any route is hidden-inputs-found or out-of-scope.
+// Exit code: 0; with --strict, 1 if any route is hidden-inputs-found, format-violation or out-of-scope.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

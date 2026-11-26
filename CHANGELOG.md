@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed (gvp-audit)
+- **A lone surrogate in a string or member name is an I-JSON finding** (`kind: "i-json"`,
+  `rule: "lone-surrogate"`, with a path) and the route verdict is `format-violation`. Before, one sample
+  said `no-closure-violation-found` and two samples said `unknown` with an `analysis-error`.
+- **Format findings of every sample count**, not only the first: a bad second or third sample (lone
+  surrogate, big integer, duplicate keys, depth, or not JSON) behind a clean first one is now
+  `format-violation`. `--strict` exits 1 on these routes.
+- **Declared `inputs` or `endpoint` with a lone surrogate** give `unverifiable` with a reason that points
+  at `<route>.meta.json`, instead of "canonicalization rejected the fixed point".
+
 ## 0.14.0, 2026-11-22
 **Version note:** a minor bump (0.14.0), not a patch. `canonicalize` and `gvpHash`
 now throw on inputs 0.13.0 hashed (class instances, Date/Map, nested `undefined`, sparse arrays,

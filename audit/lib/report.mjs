@@ -9,8 +9,13 @@ export function auditRoute(route) {
   const analyses = route.samples.map(s => ({ name: s.name, ...analyzeBody(s.raw, meta) }));
   const first = analyses[0];
   const findings = [...(first ? first.findings : [])];
+  // Format findings of every later sample count too: a bad sample 2 must not hide behind a clean sample 1,
+  // since such a sample is also excluded from the comparison below (review 2026-11-25).
+  const FORMAT = new Set(['i-json', 'duplicate-key', 'depth', 'not-json']);
+  for (const a of analyses.slice(1)) for (const f of a.findings) if (FORMAT.has(f.kind)) findings.push({ ...f, note: `sample ${a.name}: ${f.note}` });
   let comparison = null;
-  const comparable = analyses.length >= 2 && analyses.every(a => a.parse === 'ok' && !a.findings.some(f => f.kind === 'depth'));
+  // A lone surrogate cannot be canonicalized, so such samples are not compared (the i-json finding already sets the verdict).
+  const comparable = analyses.length >= 2 && analyses.every(a => a.parse === 'ok' && !a.findings.some(f => f.kind === 'depth' || f.rule === 'lone-surrogate'));
   if (comparable) {
     const parsed = route.samples.map(s => JSON.parse(s.raw));
     comparison = { samples: analyses.length, identical: true, changes: [] };
@@ -30,7 +35,8 @@ export function auditRoute(route) {
   let verdict;
   if (!first) verdict = 'unknown';
   else if (first.parse !== 'ok' || !first.shape.isObject) verdict = 'out-of-scope';
-  else if (findings.some(f => f.kind === 'i-json' || f.kind === 'duplicate-key' || f.kind === 'depth')) verdict = 'format-violation';
+  // not-json here can only come from a later sample (a non-JSON sample 1 is out-of-scope above).
+  else if (findings.some(f => FORMAT.has(f.kind))) verdict = 'format-violation';
   else if (hiddenHigh > 0 || findings.some(f => f.kind === 'contradicted')) verdict = 'hidden-inputs-found';
   else if (findings.some(f => (f.kind === 'hidden-input' || f.kind === 'sample-drift') && f.severity === 'medium')) verdict = 'review-needed';
   else verdict = 'no-closure-violation-found';
@@ -88,8 +94,8 @@ export function toMarkdown(report) {
   const L = [];
   L.push(`# gvp-audit report`, ``, `Generated ${report.generatedAt} by gvp-audit ${report.tool.version}. Heuristic: this tool finds closure violations and readiness gaps; it cannot prove a route closed. Spec: ${report.tool.spec}`, ``);
   L.push(`## Summary`, ``, `| | |`, `|---|---|`);
-  L.push(`| Routes audited | ${s.routes} |`, `| No closure violation found | ${s.noClosureViolationFound} |`, `| Review needed (medium signals) | ${s.reviewNeeded} |`, `| Hidden inputs found | ${s.hiddenInputsFound} |`, `| Format violation (I-JSON / duplicate keys / depth) | ${s.formatViolation} |`, `| Out of scope (not a JSON object) | ${s.outOfScope} |`);
-  L.push(`| Carriage: "member" works as-is | ${s.carriageMember} |`, `| Carriage: needs resultCarriage:"body" | ${s.carriageBody} |`, `| I-JSON violations (integers > 2^53-1) | ${s.iJsonViolations} |`, `| Duplicate member names | ${s.duplicateKeys} |`);
+  L.push(`| Routes audited | ${s.routes} |`, `| No closure violation found | ${s.noClosureViolationFound} |`, `| Review needed (medium signals) | ${s.reviewNeeded} |`, `| Hidden inputs found | ${s.hiddenInputsFound} |`, `| Format violation (I-JSON: big integer or lone surrogate / duplicate keys / depth) | ${s.formatViolation} |`, `| Out of scope (not a JSON object) | ${s.outOfScope} |`);
+  L.push(`| Carriage: "member" works as-is | ${s.carriageMember} |`, `| Carriage: needs resultCarriage:"body" | ${s.carriageBody} |`, `| I-JSON violations (integers > 2^53-1, lone surrogates) | ${s.iJsonViolations} |`, `| Duplicate member names | ${s.duplicateKeys} |`);
   L.push(`| Structured vintage present | ${s.vintagePresent} (FixedPoint/2 grammar: ${s.vintageFixedPoint2}) |`, `| Provenance already emitted | C1 ${s.provenance.C1}, C2 ${s.provenance.C2}, none ${s.provenance.none} |`, `| Re-derivation | verified ${s.provenance.verified}, contradicted ${s.provenance.contradicted}, unverifiable ${s.provenance.unverifiable} |`, `| Routes with 2+ samples | ${s.withTwoSamples} (drifted: ${s.driftedBetweenSamples}) |`, ``);
   L.push(`## Routes`, ``);
   for (const r of report.routes) {
@@ -108,6 +114,6 @@ export function toMarkdown(report) {
     } else L.push(`- No findings.`);
     L.push(``);
   }
-  L.push(`---`, `Verdict vocabulary: **no-closure-violation-found** = nothing in the body looks like a hidden input (not a proof); **review-needed** = medium signals to explain or remove; **hidden-inputs-found** = at least one high signal or a contradicted re-derivation; **format-violation** = the body cannot enter a fixed point as served (integer beyond 2^53-1 as a number, duplicate member names, depth over 100); **out-of-scope** = not a JSON object.`);
+  L.push(`---`, `Verdict vocabulary: **no-closure-violation-found** = nothing in the body looks like a hidden input (not a proof); **review-needed** = medium signals to explain or remove; **hidden-inputs-found** = at least one high signal or a contradicted re-derivation; **format-violation** = the body cannot enter a fixed point as served (integer beyond 2^53-1 as a number, a lone surrogate in a string or member name, duplicate member names, depth over 100, in any sample; or a later sample that is not JSON); **out-of-scope** = not a JSON object.`);
   return L.join('\n') + '\n';
 }

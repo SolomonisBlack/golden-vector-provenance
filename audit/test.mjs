@@ -200,6 +200,33 @@ ok('cli prints summary line', /gvp-audit: 5 route\(s\)/.test(stdout));
 const rep = JSON.parse(readFileSync(outJson, 'utf8'));
 eq('cli json: verdict per route', Object.fromEntries(rep.routes.map(r => [r.id, r.verdict])), { clean: 'no-closure-violation-found', 'echo-sum': 'no-closure-violation-found', paycheck: 'hidden-inputs-found', risk: 'hidden-inputs-found', wei: 'format-violation' });
 eq('wei route verdict is format-violation (unit)', auditRoute({ id: 'w', samples: [{ name: '1', raw: wei }] }).verdict, 'format-violation');
+
+// S1 (review 2026-11-25): a lone surrogate is an I-JSON violation (RFC 7493 §2.1) whether the route has one sample or two.
+const loneRaw = '{"result":{"name":"x\\ud800y","ok":true},"asOf":"2026-09"}';
+const loneKeyRaw = '{"result":{"\\udc00k":1},"asOf":"2026-09"}';
+for (const [label, raw] of [['string', loneRaw], ['member name', loneKeyRaw]]) {
+  const one = auditRoute({ id: 's', samples: [{ name: '1', raw }] });
+  const two = auditRoute({ id: 's', samples: [{ name: '1', raw }, { name: '2', raw }] });
+  eq(`lone surrogate in a ${label}: one sample is format-violation`, one.verdict, 'format-violation');
+  eq(`lone surrogate in a ${label}: two samples is format-violation, not analysis-error`, [two.verdict, two.findings.some(f => f.kind === 'analysis-error')], ['format-violation', false]);
+  ok(`lone surrogate in a ${label}: finding names the path`, one.findings.some(f => f.kind === 'i-json' && f.path === (label === 'string' ? '/result/name' : '/result')));
+}
+// A bad later sample must not hide behind a clean first one (review 2026-11-25): position 2 and 3, each format kind.
+const cleanRaw = '{"result":{"name":"xy","ok":true},"asOf":"2026-09"}';
+for (const [label, bad] of [['lone surrogate', loneRaw], ['depth', JSON.stringify(deep)], ['not JSON', '{oops'], ['big integer', wei]]) {
+  for (const order of [[cleanRaw, bad], [cleanRaw, cleanRaw, bad]]) {
+    const r = auditRoute({ id: 'p', samples: order.map((raw, i) => ({ name: String(i + 1), raw })) });
+    eq(`${label} in sample ${order.length} after clean sample 1: format-violation`, r.verdict, 'format-violation');
+  }
+}
+// cyclic in-memory inputs (exported API) do not hang the walker
+const cyc = {}; cyc.self = cyc;
+eq('cyclic declared inputs: unverifiable, no hang', rederive(c1Member, { endpoint: WV.endpoint, inputs: cyc }).outcome, 'unverifiable');
+ok('lone surrogate in the endpoint: reason names the endpoint', /endpoint is not I-JSON/.test(rederive(c1Member, { endpoint: '/v1/\ud800', inputs: WV.inputs }).why || ''));
+// N2: declared inputs with a lone surrogate are the verifier's own data error; unverifiable, and the reason says so.
+const n2 = rederive(c1Member, { endpoint: WV.endpoint, inputs: { a: 'x\ud800' } });
+eq('lone surrogate in declared inputs: unverifiable', n2.outcome, 'unverifiable');
+ok('lone surrogate in declared inputs: reason points at the meta file', /declared inputs.*lone surrogate.*\/a.*meta\.json/.test(n2.why), n2.why);
 eq('cli json: echo-sum verified', rep.routes.find(r => r.id === 'echo-sum').rederivation.outcome, 'verified');
 ok('cli md written', /# gvp-audit report/.test(readFileSync(outMd, 'utf8')));
 let strictCode = 0; try { execFileSync(process.execPath, [cli, 'bodies', dir, '--strict', '--quiet'], { encoding: 'utf8' }); } catch (e) { strictCode = e.status; }

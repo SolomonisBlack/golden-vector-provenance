@@ -19,7 +19,7 @@ that. The verdict vocabulary is chosen to keep that honest:
 | `no-closure-violation-found` | nothing in the body looks like a hidden input (a finding of absence, not a proof) |
 | `review-needed` | medium signals to explain or remove (an `age` in months, a `uuid`, a datetime with no telling key) |
 | `hidden-inputs-found` | at least one high signal (clock key with a datetime value, a member that drifted between two samples on identical inputs) or a `responseHash` that does not re-derive |
-| `format-violation` | the body cannot enter a fixed point as served: an integer beyond 2^53-1 as a JSON number (I-JSON), duplicate member names, nesting over 100 |
+| `format-violation` | the body cannot enter a fixed point as served: an integer beyond 2^53-1 as a JSON number or a lone surrogate in a string or member name (I-JSON), duplicate member names, nesting over 100, in any sample; or a later sample that is not JSON |
 | `out-of-scope` | not a JSON object |
 
 ## Install and run
@@ -61,7 +61,8 @@ either a hidden input (clock, nonce, runtime) or a data or vintage change you mu
   declare `resultCarriage: "body"`, and the report reminds you that under `"body"` the closure rule reaches
   every top-level member, seller metadata included.
 - **Format**: integers beyond 2^53-1 written as numbers (JSON.parse already rounded them), duplicate member
-  names (a scanner over the raw text, since parsers hide them), depth over 100.
+  names (a scanner over the raw text, since parsers hide them), lone surrogates in strings or member names
+  (I-JSON, RFC 7493 §2.1), depth over 100. Checked in every sample, not only the first.
 - **Vintage**: members that look like a data vintage (`asOf`, `dataVintage`, `taxYear`, `updated`, …) and
   whether each matches the `GVP-FixedPoint/2` grammar (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). No candidate at all
   is a medium finding: `dataVintage` completeness is the work.
