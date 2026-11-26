@@ -111,17 +111,20 @@ function epochLooksLikeNow(num) {
 // one. Stops descending past MAX_DEPTH, so a cyclic in-memory value (exported API) cannot hang it.
 const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 const seg = (k) => String(k).replace(LONE, c => '\\u' + c.charCodeAt(0).toString(16));
+// Not String.prototype.isWellFormed: that is Node 20+, and engines allows Node 18. No g flag, so .test keeps no lastIndex.
+const LONE_ANY = new RegExp(LONE.source);
+const wellFormed = (s) => !LONE_ANY.test(s);
 export function findLoneSurrogates(value, limit = 10) {
   const hits = [];
   const stack = [[value, '', 0]];
   while (stack.length && hits.length < limit) {
     const [v, path, d] = stack.pop();
-    if (typeof v === 'string') { if (!v.isWellFormed()) hits.push({ path, where: 'string' }); continue; }
+    if (typeof v === 'string') { if (!wellFormed(v)) hits.push({ path, where: 'string' }); continue; }
     if (d > MAX_DEPTH) continue;
     if (Array.isArray(v)) { for (let i = v.length - 1; i >= 0; i--) stack.push([v[i], `${path}/${i}`, d + 1]); continue; }
     if (v && typeof v === 'object') {
       const keys = Object.keys(v);
-      for (const k of keys) if (!k.isWellFormed() && hits.length < limit) hits.push({ path, where: 'member name' });
+      for (const k of keys) if (!wellFormed(k) && hits.length < limit) hits.push({ path, where: 'member name' });
       for (let i = keys.length - 1; i >= 0; i--) stack.push([v[keys[i]], `${path}/${seg(keys[i])}`, d + 1]);
     }
   }
@@ -257,7 +260,7 @@ export function rederive(body, { endpoint, inputs } = {}) {
   const b = prov.block;
   if (typeof b.method !== 'string' || typeof b.dataVintage !== 'string') return { outcome: 'unverifiable', why: 'block lacks method/dataVintage', carriage: prov.carriage };
   const ep = endpoint ?? body.endpoint;
-  if (typeof ep === 'string' && !ep.isWellFormed()) return { outcome: 'unverifiable', why: 'endpoint is not I-JSON (lone surrogate); fix <route>.meta.json or the endpoint member', carriage: prov.carriage };
+  if (typeof ep === 'string' && !wellFormed(ep)) return { outcome: 'unverifiable', why: 'endpoint is not I-JSON (lone surrogate); fix <route>.meta.json or the endpoint member', carriage: prov.carriage };
   if (typeof ep !== 'string') return { outcome: 'unverifiable', why: 'endpoint unknown (pass --meta or an endpoint member)', carriage: prov.carriage };
   if (inputs === undefined) return { outcome: 'unverifiable', why: 'inputs unknown (a verifier recomputes over the inputs it sent; supply them in <route>.meta.json)', carriage: prov.carriage };
   // The inputs are the verifier's own declaration, not the seller's: a lone surrogate there means no fixed point

@@ -213,7 +213,7 @@ for (const [label, raw] of [['string', loneRaw], ['member name', loneKeyRaw]]) {
 }
 // A bad later sample must not hide behind a clean first one (review 2026-11-25): position 2 and 3, each format kind.
 const cleanRaw = '{"result":{"name":"xy","ok":true},"asOf":"2026-09"}';
-for (const [label, bad] of [['lone surrogate', loneRaw], ['depth', JSON.stringify(deep)], ['not JSON', '{oops'], ['big integer', wei]]) {
+for (const [label, bad] of [['lone surrogate', loneRaw], ['depth', JSON.stringify(deep)], ['not JSON', '{oops'], ['big integer', wei], ['duplicate keys', '{"result":{"a":1,"a":1},"asOf":"2026-09"}']]) {
   for (const order of [[cleanRaw, bad], [cleanRaw, cleanRaw, bad]]) {
     const r = auditRoute({ id: 'p', samples: order.map((raw, i) => ({ name: String(i + 1), raw })) });
     eq(`${label} in sample ${order.length} after clean sample 1: format-violation`, r.verdict, 'format-violation');

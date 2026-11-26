@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.1, 2026-11-25
+## 0.14.1, 2026-11-26
 **Version note:** a patch. Only `gvp-audit` changed; `canonicalize`, `gvpHash`, the spec and the vectors
 are byte-identical to 0.14.0.
 
